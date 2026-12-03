@@ -1716,9 +1716,7 @@ def submit_auto_refresh_config(request, name, stage):
         )
     except ValidationError as error:
         messages.error(request, " ".join(error.messages), "cluster-replacements")
-        return redirect(
-            "/env/{}/{}/cluster_replacements/auto_refresh".format(name, stage)
-        )
+        return redirect("cluster_auto_refresh", name=name, stage=stage)
 
     cluster_name = common.get_cluster_name(request, name, stage)
     autoRefresh = False
@@ -1757,7 +1755,7 @@ def submit_auto_refresh_config(request, name, stage):
     except Exception as e:
         messages.error(request, str(e), "cluster-replacements")
 
-    return redirect("/env/{}/{}/cluster_replacements/auto_refresh".format(name, stage))
+    return redirect("cluster_auto_refresh", name=name, stage=stage)
 
 
 def gen_replacement_config(request):
@@ -1823,7 +1821,7 @@ def get_auto_refresh_config(request, name, stage):
         else:
             messages.warning(request, str(ex), "cluster-replacements")
 
-    return redirect("/env/{}/{}/cluster_replacements/auto_refresh".format(name, stage))
+    return redirect("cluster_auto_refresh", name=name, stage=stage)
 
 
 def perform_cluster_replacement_action(

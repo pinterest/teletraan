@@ -15,11 +15,22 @@
 from html.parser import HTMLParser
 from unittest.mock import DEFAULT, patch
 
+from django.conf.urls import url
 from django.contrib import messages
 from django.contrib.messages.storage.fallback import FallbackStorage
-from django.test import RequestFactory, SimpleTestCase
+from django.test import RequestFactory, SimpleTestCase, override_settings
 
 from deploy_board.webapp import cluster_view
+
+
+# The test environment pins Django 1.11; the live URLconf uses Django 4.2's re_path.
+urlpatterns = [
+    url(
+        r"^env/(?P<name>[a-zA-Z0-9\-_]+)/(?P<stage>[a-zA-Z0-9\-_]+)/cluster_replacements/auto_refresh$",
+        cluster_view.gen_auto_cluster_refresh_view,
+        name="cluster_auto_refresh",
+    ),
+]
 
 
 class NotificationInputParser(HTMLParser):
@@ -33,6 +44,7 @@ class NotificationInputParser(HTMLParser):
             self.inputs[attributes["id"]] = attributes
 
 
+@override_settings(ROOT_URLCONF=__name__)
 class AutoRefreshNotificationsTest(SimpleTestCase):
     def setUp(self):
         patcher = patch.multiple(
@@ -157,6 +169,21 @@ class AutoRefreshNotificationsTest(SimpleTestCase):
                 feedback = list(messages.get_messages(self.request))
                 self.assertEqual(len(feedback), 1)
                 self.assertEqual(feedback[0].level, messages.ERROR)
+
+    def test_get_config_redirects_to_same_environment_and_stage(self):
+        request = RequestFactory().get(
+            "/env/example-api/prod_east/cluster_replacements/auto_refresh/config/get"
+        )
+
+        response = cluster_view.get_auto_refresh_config(
+            request, "example-api", "prod_east"
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            response.url,
+            "/env/example-api/prod_east/cluster_replacements/auto_refresh",
+        )
 
 
 class AutoRefreshNotificationRenderingTest(SimpleTestCase):
