@@ -18,6 +18,8 @@ from django.template.loader import render_to_string
 from django.http import HttpResponse
 from django.contrib import messages
 from django.contrib.messages import get_messages
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.views.generic import View
 import re
 
@@ -1628,6 +1630,30 @@ def sanitize_slack_email_input(input):
     return res
 
 
+def clean_auto_refresh_notifications(emails, slack_channels):
+    if emails is None or slack_channels is None:
+        raise ValidationError(
+            "Submit both Emails and Slack channels. Leave a field blank to clear it."
+        )
+    if len(emails) > 200 or len(slack_channels) > 200:
+        raise ValidationError(
+            "Emails and Slack channels must each be at most 200 characters."
+        )
+
+    emails = sanitize_slack_email_input(emails)
+    slack_channels = sanitize_slack_email_input(slack_channels)
+    for email in emails.split(","):
+        if email:
+            validate_email(email)
+    if slack_channels and not re.fullmatch(
+        r"[A-Za-z0-9_#\-]+(,[A-Za-z0-9_#\-]+)*", slack_channels
+    ):
+        raise ValidationError(
+            "Enter comma-separated Slack channel names using letters, numbers, _, - or #."
+        )
+    return emails, slack_channels
+
+
 def get_cluster_replacement_details(request, name, stage, replacement_id):
     env = environs_helper.get_env_by_stage(request, name, stage)
     cluster_name = get_cluster_name(request, name, stage, env=env)
@@ -1684,6 +1710,16 @@ def start_cluster_replacement(request, name, stage):
 
 def submit_auto_refresh_config(request, name, stage):
     params = request.POST
+    try:
+        emails, slack_channels = clean_auto_refresh_notifications(
+            params.get("emails"), params.get("slack_channels")
+        )
+    except ValidationError as error:
+        messages.error(request, " ".join(error.messages), "cluster-replacements")
+        return redirect(
+            "/env/{}/{}/cluster_replacements/auto_refresh".format(name, stage)
+        )
+
     cluster_name = common.get_cluster_name(request, name, stage)
     autoRefresh = False
 
@@ -1697,9 +1733,6 @@ def submit_auto_refresh_config(request, name, stage):
     auto_refresh_config["bakeTime"] = params["bakeTime"]
     auto_refresh_config["config"] = rollingUpdateConfig
     auto_refresh_config["type"] = "LATEST"
-
-    emails = params["emails"]
-    slack_channels = params["slack_channels"]
 
     try:
         clusters_helper.submit_cluster_auto_refresh_config(

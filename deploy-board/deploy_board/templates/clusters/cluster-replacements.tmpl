@@ -382,13 +382,13 @@
                             title="Emails to receive notifications.">
                             <span class="fa fa-bell"></span> Emails:
                     </label>
-                    <input type="email" multiple id="emails" name="emails" maxlength="200" size="50" placeholder="emails separated by ," value={{ emails }} >
+                    <input type="email" multiple id="emails" name="emails" maxlength="200" size="50" placeholder="emails separated by ," value="{{ emails }}">
 
                     <label for="slack_channels" data-toggle="tooltip"
                             title="Slack channels to receive notifications.">
                             <span class="fa fa-bell"></span> Slack channels:
                     </label>
-                    <input type="text" id="slack_channels" name="slack_channels" pattern="[A-Za-z0-9_\-]+(\s*,\s*[A-Za-z0-9_\-]+)*" maxlength="200" size="50" placeholder="slack channels separated by ," value={{ slack_channels }}>
+                    <input type="text" id="slack_channels" name="slack_channels" pattern="[A-Za-z0-9_#\-]+(\s*,\s*[A-Za-z0-9_#\-]+)*" maxlength="200" size="50" placeholder="slack channels separated by ," value="{{ slack_channels }}">
                 </div>
 
                 <div class="pull-left" style="padding-top: 20px;">
