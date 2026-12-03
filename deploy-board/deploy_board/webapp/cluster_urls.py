@@ -138,6 +138,7 @@ urlpatterns = [
     re_path(
         r"^env/(?P<name>[a-zA-Z0-9\-_]+)/(?P<stage>[a-zA-Z0-9\-_]+)/cluster_replacements/auto_refresh$",
         cluster_view.gen_auto_cluster_refresh_view,
+        name="cluster_auto_refresh",
     ),
     re_path(
         r"^env/(?P<name>[a-zA-Z0-9\-_]+)/(?P<stage>[a-zA-Z0-9\-_]+)/cluster_replacements/auto_refresh/config/submit$",
