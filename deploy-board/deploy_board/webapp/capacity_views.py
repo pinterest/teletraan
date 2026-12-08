@@ -78,13 +78,10 @@ class EnvCapacityConfigView(View):
                 except Exception as e:
                     logger.warning("Failed to get placements: {}".format(e))
 
-            params = request.GET
-            if params.get("adv"):
-                adv = params.get("adv")
-            if params.get("create_new"):
-                create_new = params.get("create_new")
+            adv = request.GET.get("adv", "").lower() in ("true", "1")
+            create_new = request.GET.get("create_new", "").lower() in ("true", "1")
 
-        is_ajax = request.headers.get("x-requested-with") == "XMLHttpRequest"
+        is_ajax = request.META.get("HTTP_X_REQUESTED_WITH") == "XMLHttpRequest"
         if is_ajax:
             # return data for ajax calls
             hosts = environs_helper.get_env_capacity(
@@ -137,8 +134,7 @@ class EnvCapacityConfigView(View):
             "entitlements_ui_link": ENTITLEMENTS_UI_LINK,
             "entitlement_support": ENTITLEMENT_SUPPORT,
         }
-        data["info"] = json.dumps(data)
-        return render(request, "configs/capacity.html", data)
+        return render(request, "configs/capacity.html", {**data, "capacity_info": data})
 
     def post(self, request, name, stage):
         logger.info("Post to capacity with data {0}".format(request.body))
