@@ -135,9 +135,10 @@
     </div>
     <div class="panel-footer clearfix">
         <div class="pull-right">
-            {# prefill=eyJlbWVyZ2VuY3lSZXF1ZXN0Ijp0cnVlfQ is base64url(JSON.stringify({"emergencyRequest":true})) #}
-            {# matching pinconsole's buildPrefillToken in EntitlementsRequestForm.tsx; pre-checks the Emergency toggle #}
-            <a href="{{ entitlements_ui_link }}?openForm=request&platform=teletraan&service={{envName}}-{{stageName}}&budgetingEntity=all&prefill=eyJlbWVyZ2VuY3lSZXF1ZXN0Ijp0cnVlfQ" target="_blank" type="button" class="btn btn-warning"
+            {# emergency_prefill_token is base64url(JSON.stringify({"emergencyRequest":true,"service":"<env>-<stage>"})) #}
+            {# built in capacity_views.py._build_emergency_prefill_token to match pinconsole's buildPrefillToken in EntitlementsRequestForm.tsx; #}
+            {# pre-checks the Emergency toggle and pre-selects the service (which cascades to Project + Budget Org + any matching entitlement) #}
+            <a href="{{ entitlements_ui_link }}?openForm=request&platform=teletraan&service={{envName}}-{{stageName}}&budgetingEntity=all&prefill={{ emergency_prefill_token }}" target="_blank" type="button" class="btn btn-warning"
                     title="Open a new entitlement request pre-filled for an incident">
                 <span class="glyphicon glyphicon-new-window"></span>
                 Request Emergency Entitlement
