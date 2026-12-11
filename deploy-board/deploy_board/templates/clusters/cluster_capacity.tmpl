@@ -43,11 +43,8 @@
                             </p>
                             <ul style="margin-bottom: 0; padding-left: 18px;">
                                 <li>
-                                    <strong>Mid-incident?</strong>
-                                    Click <strong>View Entitlement</strong> below
-                                    <span class="glyphicon glyphicon-arrow-down"></span>
-                                    and turn on <strong>Emergency Request</strong> — it bypasses the
-                                    budget and approval gates. Emergency requests are for incidents only.
+                                    To make a standard capacity change, select
+                                    <strong>View Entitlement</strong> below.
                                 </li>
                                 <li>
                                     <strong>Guide:</strong>
@@ -120,11 +117,49 @@
 </div>
 
 {% if useEntitlements %}
+<div id="emergencyEntitlementPanelId" v-if="hasCluster" class="panel panel-warning">
+    <div class="panel-heading clearfix">
+        <h4 class="panel-title pull-left">
+            <span class="glyphicon glyphicon-warning-sign"></span>
+            Emergency Entitlement
+            <span class="label label-warning" style="margin-left: 8px; vertical-align: middle;">INCIDENTS ONLY</span>
+        </h4>
+    </div>
+    <div class="panel-body">
+        <p style="margin-bottom: 0;">
+            <strong>Active production incident?</strong>
+            Request temporary capacity only when an incident cannot wait for the
+            normal Entitlements workflow. This action bypasses budget and
+            approval gates, is logged, and will be reviewed.
+        </p>
+    </div>
+    <div class="panel-footer clearfix">
+        <div class="pull-right">
+            {# prefill=eyJlbWVyZ2VuY3lSZXF1ZXN0Ijp0cnVlfQ is base64url(JSON.stringify({"emergencyRequest":true})) #}
+            {# matching pinconsole's buildPrefillToken in EntitlementsRequestForm.tsx; pre-checks the Emergency toggle #}
+            <a href="{{ entitlements_ui_link }}?openForm=request&platform=teletraan&service={{envName}}-{{stageName}}&budgetingEntity=all&prefill=eyJlbWVyZ2VuY3lSZXF1ZXN0Ijp0cnVlfQ" target="_blank" type="button" class="btn btn-warning"
+                    title="Open a new entitlement request pre-filled for an incident">
+                <span class="glyphicon glyphicon-new-window"></span>
+                Request Emergency Entitlement
+            </a>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% if useEntitlements %}
 <script>
     $(function () {
         $('#clusterConfigId').on('hide.bs.collapse show.bs.collapse', function () {
             $('#clusterConfigIdToggler').toggleClass('glyphicon-chevron-down glyphicon-chevron-right', 100);
         });
+    });
+
+    new Vue({
+        el: "#emergencyEntitlementPanelId",
+        data: {
+            hasCluster: !getUrlParameter("addexisting"),
+        },
     });
 </script>
 {% endif %}
