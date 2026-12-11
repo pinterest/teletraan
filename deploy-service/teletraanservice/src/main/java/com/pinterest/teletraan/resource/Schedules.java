@@ -96,8 +96,9 @@ public class Schedules {
             LOG.info("Schedule: {}", scheduleBean);
             if (scheduleId == null) {
                 scheduleId = CommonUtils.getBase64UUID();
-                envBean.setSchedule_id(scheduleId);
-                environDAO.update(envName, stageName, envBean);
+                // Targeted update: envBean was read before this point and may be stale
+                // (e.g. a deploy may have changed deploy_id since).
+                environDAO.updateScheduleId(envName, stageName, scheduleId);
                 scheduleBean.setId(scheduleId);
                 scheduleDAO.insert(scheduleBean);
                 LOG.info(

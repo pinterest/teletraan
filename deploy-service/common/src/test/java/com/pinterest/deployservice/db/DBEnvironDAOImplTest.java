@@ -17,6 +17,7 @@ package com.pinterest.deployservice.db;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.pinterest.deployservice.bean.BeanUtils;
 import com.pinterest.deployservice.bean.EnvironBean;
@@ -28,6 +29,7 @@ import com.pinterest.deployservice.dao.HostDAO;
 import com.pinterest.deployservice.fixture.EnvironBeanFixture;
 import java.time.Instant;
 import org.apache.commons.dbcp.BasicDataSource;
+import org.apache.commons.lang3.builder.EqualsBuilder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -157,6 +159,48 @@ class DBEnvironDAOImplTest {
 
         EnvironBean actualEnvironBean = sut.getMainEnvByHostId(HOST_NAME);
         assertNull(actualEnvironBean);
+    }
+
+    @Test
+    void testUpdateScheduleId_setsOnlyScheduleId() throws Exception {
+        EnvironBean envBean = setUpStageWithDeploy("deploy-1");
+
+        sut.updateScheduleId("env-s", "prod", "schedule-1");
+
+        EnvironBean actual = sut.getByStage("env-s", "prod");
+        assertEquals("schedule-1", actual.getSchedule_id());
+        assertEquals("deploy-1", actual.getDeploy_id());
+        envBean.setSchedule_id("schedule-1");
+        assertTrue(EqualsBuilder.reflectionEquals(envBean, actual));
+    }
+
+    @Test
+    void testUpdateScheduleId_keepsDeployIdWrittenAfterRead() throws Exception {
+        setUpStageWithDeploy("deploy-1");
+        // Read the env as the schedule API does, before a deploy lands.
+        EnvironBean staleBean = sut.getByStage("env-s", "prod");
+
+        // A deploy commits between the read and the write (partial update, as DeployHandler does).
+        EnvironBean deployUpdate = new EnvironBean();
+        deployUpdate.setDeploy_id("deploy-2");
+        sut.update("env-s", "prod", deployUpdate);
+
+        sut.updateScheduleId("env-s", "prod", "schedule-1");
+
+        EnvironBean actual = sut.getByStage("env-s", "prod");
+        assertEquals("deploy-2", actual.getDeploy_id());
+        assertEquals("schedule-1", actual.getSchedule_id());
+        assertEquals("deploy-1", staleBean.getDeploy_id());
+    }
+
+    private EnvironBean setUpStageWithDeploy(String deployId) throws Exception {
+        EnvironBean envBean = EnvironBeanFixture.createRandomEnvironBean();
+        envBean.setEnv_name("env-s");
+        envBean.setStage_name("prod");
+        envBean.setDeploy_id(deployId);
+        envBean.setSchedule_id(null);
+        sut.insert(envBean);
+        return envBean;
     }
 
     private void setUpHostAgentBean() throws Exception {

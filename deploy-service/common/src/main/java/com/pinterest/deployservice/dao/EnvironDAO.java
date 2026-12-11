@@ -97,6 +97,8 @@ public interface EnvironDAO {
 
     List<EnvironBean> getAllSidecarEnvs() throws Exception;
 
+    void updateScheduleId(String envName, String stageName, String scheduleId) throws Exception;
+
     void deleteSchedule(String envName, String stageName) throws Exception;
 
     void deleteCluster(String envName, String stageName) throws Exception;
