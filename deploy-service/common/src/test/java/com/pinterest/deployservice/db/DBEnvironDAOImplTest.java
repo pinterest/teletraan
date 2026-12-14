@@ -177,10 +177,9 @@ class DBEnvironDAOImplTest {
     @Test
     void testUpdateScheduleId_keepsDeployIdWrittenAfterRead() throws Exception {
         setUpStageWithDeploy("deploy-1");
-        // Read the env as the schedule API does, before a deploy lands.
-        EnvironBean staleBean = sut.getByStage("env-s", "prod");
 
-        // A deploy commits between the read and the write (partial update, as DeployHandler does).
+        // A deploy commits after the schedule API read the env (partial update, as DeployHandler
+        // does).
         EnvironBean deployUpdate = new EnvironBean();
         deployUpdate.setDeploy_id("deploy-2");
         sut.update("env-s", "prod", deployUpdate);
@@ -190,7 +189,6 @@ class DBEnvironDAOImplTest {
         EnvironBean actual = sut.getByStage("env-s", "prod");
         assertEquals("deploy-2", actual.getDeploy_id());
         assertEquals("schedule-1", actual.getSchedule_id());
-        assertEquals("deploy-1", staleBean.getDeploy_id());
     }
 
     private EnvironBean setUpStageWithDeploy(String deployId) throws Exception {

@@ -96,11 +96,12 @@ public class Schedules {
             LOG.info("Schedule: {}", scheduleBean);
             if (scheduleId == null) {
                 scheduleId = CommonUtils.getBase64UUID();
+                scheduleBean.setId(scheduleId);
+                // Insert before attaching: readers of env.schedule_id expect the row to exist.
+                scheduleDAO.insert(scheduleBean);
                 // Targeted update: envBean was read before this point and may be stale
                 // (e.g. a deploy may have changed deploy_id since).
                 environDAO.updateScheduleId(envName, stageName, scheduleId);
-                scheduleBean.setId(scheduleId);
-                scheduleDAO.insert(scheduleBean);
                 LOG.info(
                         "Successfully inserted one env {} ({})'s schedule by {}: {}",
                         envName,
