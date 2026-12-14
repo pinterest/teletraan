@@ -545,7 +545,9 @@ public class DeployHandler implements DeployHandlerInterface {
         disableAutoPromote(envBean, operator, false);
         resetSchedule(envBean);
 
-        return internalDeploy(envBean, deployBean);
+        String deployId = internalDeploy(envBean, deployBean);
+        startPendingSchedule(envBean.getEnv_id());
+        return deployId;
     }
 
     public void update(String deployId, DeployBean updateBean) throws Exception {
@@ -658,19 +660,43 @@ public class DeployHandler implements DeployHandlerInterface {
 
         disableAutoPromote(envBean, operator, false);
         resetSchedule(envBean);
-        return internalDeploy(envBean, deployBean);
+        String deployId = internalDeploy(envBean, deployBean);
+        startPendingSchedule(envBean.getEnv_id());
+        return deployId;
     }
 
     public void resetSchedule(EnvironBean envBean) throws Exception {
         String scheduleId = envBean.getSchedule_id();
         if (scheduleId != null) {
-            ScheduleBean updateScheduleBean = new ScheduleBean();
-            updateScheduleBean.setId(scheduleId);
-            updateScheduleBean.setState(ScheduleState.RUNNING);
-            updateScheduleBean.setCurrent_session(1);
-            updateScheduleBean.setState_start_time(System.currentTimeMillis());
-            scheduleDAO.update(updateScheduleBean, scheduleId);
+            startSchedule(scheduleId);
         }
+    }
+
+    /**
+     * Starts a schedule attached after the deploy read its env, which resetSchedule missed. Must
+     * run after the deploy commits: Schedules.updateSchedule attaches, then starts the schedule if
+     * the current deploy is active, so with both sides writing before reading, one of them starts
+     * it whichever order they run in.
+     */
+    void startPendingSchedule(String envId) throws Exception {
+        String scheduleId = environDAO.getById(envId).getSchedule_id();
+        if (scheduleId == null) {
+            return;
+        }
+        ScheduleBean schedule = scheduleDAO.getById(scheduleId);
+        if (schedule != null && schedule.getState() == ScheduleState.NOT_STARTED) {
+            LOG.info("Starting schedule {} attached while env {} was deploying", scheduleId, envId);
+            startSchedule(scheduleId);
+        }
+    }
+
+    private void startSchedule(String scheduleId) throws Exception {
+        ScheduleBean updateScheduleBean = new ScheduleBean();
+        updateScheduleBean.setId(scheduleId);
+        updateScheduleBean.setState(ScheduleState.RUNNING);
+        updateScheduleBean.setCurrent_session(1);
+        updateScheduleBean.setState_start_time(System.currentTimeMillis());
+        scheduleDAO.update(updateScheduleBean, scheduleId);
     }
 
     public List<DeployBean> getDeployCandidates(
