@@ -91,6 +91,8 @@ public class DBEnvironDAOImpl implements EnvironDAO {
     private static final String GET_ALL_ENVS = "SELECT * FROM environs";
     private static final String GET_ALL_SIDECAR_ENVS =
             "SELECT * FROM environs where system_priority > 0";
+    private static final String UPDATE_SCHEDULE_ID =
+            "UPDATE environs SET schedule_id=? WHERE env_name=? AND stage_name=?";
     private static final String DELETE_SCHEDULE =
             "UPDATE environs SET schedule_id=null where env_name=? AND stage_name=?";
     private static final String DELETE_CLUSTER =
@@ -361,6 +363,13 @@ public class DBEnvironDAOImpl implements EnvironDAO {
     public List<EnvironBean> getAllSidecarEnvs() throws Exception {
         ResultSetHandler<List<EnvironBean>> h = new BeanListHandler<>(EnvironBean.class);
         return new QueryRunner(dataSource).query(GET_ALL_SIDECAR_ENVS, h);
+    }
+
+    @Override
+    public void updateScheduleId(String envName, String stageName, String scheduleId)
+            throws Exception {
+        // Touches only schedule_id so a concurrent deploy_id change is not overwritten.
+        new QueryRunner(dataSource).update(UPDATE_SCHEDULE_ID, scheduleId, envName, stageName);
     }
 
     @Override
