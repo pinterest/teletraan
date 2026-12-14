@@ -145,7 +145,8 @@ public class Schedules {
     /**
      * Starts a just-attached schedule when the stage's current deploy is already active. A deploy
      * starts the attached schedule (DeployHandler.resetSchedule); one created before the schedule
-     * was attached found none, and would otherwise leave this schedule NOT_STARTED.
+     * was attached found none, and would otherwise leave this schedule NOT_STARTED. Must run after
+     * the attach: DeployHandler.startPendingSchedule covers a deploy that commits after this read.
      */
     private void startIfDeployActive(String envName, String stageName, ScheduleBean scheduleBean)
             throws Exception {
