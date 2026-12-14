@@ -154,6 +154,17 @@ public class PingHandlerTest {
         verify(scheduleDAO, times(1)).getById(eq(schedule.getId()));
     }
 
+    @Test
+    public void testCanDeployWithSchedule_NotStartedAtSessionZero() throws Exception {
+        ScheduleBean schedule = createScheduleBean(ScheduleState.NOT_STARTED);
+        schedule.setCurrent_session(0);
+        EnvironBean environ = createRandomEnvironBean();
+        environ.setSchedule_id(schedule.getId());
+        when(scheduleDAO.getById(eq(schedule.getId()))).thenReturn(schedule);
+
+        assertTrue(pingHandler.canDeploywithSchedule(environ));
+    }
+
     @ParameterizedTest
     @MethodSource("runningSchedules")
     public void testCanDeployWithSchedule_Running(

@@ -15,17 +15,22 @@
  */
 package com.pinterest.teletraan.resource;
 
+import com.pinterest.deployservice.bean.DeployBean;
+import com.pinterest.deployservice.bean.DeployState;
 import com.pinterest.deployservice.bean.EnvironBean;
 import com.pinterest.deployservice.bean.ScheduleBean;
 import com.pinterest.deployservice.bean.ScheduleState;
 import com.pinterest.deployservice.bean.TeletraanPrincipalRole;
 import com.pinterest.deployservice.common.CommonUtils;
+import com.pinterest.deployservice.dao.DeployDAO;
 import com.pinterest.deployservice.dao.EnvironDAO;
 import com.pinterest.deployservice.dao.ScheduleDAO;
 import com.pinterest.teletraan.TeletraanServiceContext;
 import com.pinterest.teletraan.universal.security.ResourceAuthZInfo;
 import com.pinterest.teletraan.universal.security.bean.AuthZResource;
 import io.swagger.annotations.Api;
+import java.util.EnumSet;
+import java.util.Set;
 import javax.annotation.security.RolesAllowed;
 import javax.validation.Valid;
 import javax.ws.rs.*;
@@ -42,12 +47,16 @@ import org.slf4j.LoggerFactory;
 @Consumes(MediaType.APPLICATION_JSON)
 public class Schedules {
     private static final Logger LOG = LoggerFactory.getLogger(Schedules.class);
+    private static final Set<DeployState> ACTIVE_DEPLOY_STATES =
+            EnumSet.of(DeployState.RUNNING, DeployState.FAILING, DeployState.SUCCEEDING);
     private ScheduleDAO scheduleDAO;
     private EnvironDAO environDAO;
+    private DeployDAO deployDAO;
 
     public Schedules(@Context TeletraanServiceContext context) {
         scheduleDAO = context.getScheduleDAO();
         environDAO = context.getEnvironDAO();
+        deployDAO = context.getDeployDAO();
     }
 
     @GET
@@ -102,6 +111,7 @@ public class Schedules {
                 // Targeted update: envBean was read before this point and may be stale
                 // (e.g. a deploy may have changed deploy_id since).
                 environDAO.updateScheduleId(envName, stageName, scheduleId);
+                startIfDeployActive(envName, stageName, scheduleBean);
                 LOG.info(
                         "Successfully inserted one env {} ({})'s schedule by {}: {}",
                         envName,
@@ -130,6 +140,35 @@ public class Schedules {
                     operator);
         }
         return null;
+    }
+
+    /**
+     * Starts a just-attached schedule when the stage's current deploy is already active. A deploy
+     * starts the attached schedule (DeployHandler.resetSchedule); one created before the schedule
+     * was attached found none, and would otherwise leave this schedule NOT_STARTED.
+     */
+    private void startIfDeployActive(String envName, String stageName, ScheduleBean scheduleBean)
+            throws Exception {
+        String deployId = environDAO.getByStage(envName, stageName).getDeploy_id();
+        DeployBean deploy = deployId == null ? null : deployDAO.getById(deployId);
+        if (deploy == null || !ACTIVE_DEPLOY_STATES.contains(deploy.getState())) {
+            return;
+        }
+        ScheduleBean start = new ScheduleBean();
+        start.setId(scheduleBean.getId());
+        start.setState(ScheduleState.RUNNING);
+        start.setCurrent_session(1);
+        start.setState_start_time(System.currentTimeMillis());
+        scheduleDAO.update(start, scheduleBean.getId());
+        scheduleBean.setState(start.getState());
+        scheduleBean.setCurrent_session(start.getCurrent_session());
+        scheduleBean.setState_start_time(start.getState_start_time());
+        LOG.info(
+                "Started env {} ({})'s new schedule {} for active deploy {}",
+                envName,
+                stageName,
+                scheduleBean.getId(),
+                deployId);
     }
 
     @PUT

@@ -647,6 +647,10 @@ public class PingHandler {
         }
 
         ScheduleBean schedule = scheduleDAO.getById(scheduleId);
+        // A NOT_STARTED schedule is still at session 0, which has no host count.
+        if (schedule.getState() == ScheduleState.NOT_STARTED) {
+            return true;
+        }
         String hostNumbers = schedule.getHost_numbers();
         Integer currentSession = schedule.getCurrent_session();
         String[] hostNumbersList = hostNumbers.split(",");
@@ -663,8 +667,7 @@ public class PingHandler {
 
             // if deployed max amount
             if (agentDAO.countAgentsByDeploy(env.getDeploy_id()) < totalHosts
-                    || schedule.getState() == ScheduleState.FINAL
-                    || schedule.getState() == ScheduleState.NOT_STARTED) {
+                    || schedule.getState() == ScheduleState.FINAL) {
                 LOG.debug(
                         "{} hosts have been deployed, still can deploy in session {}",
                         totalHosts,

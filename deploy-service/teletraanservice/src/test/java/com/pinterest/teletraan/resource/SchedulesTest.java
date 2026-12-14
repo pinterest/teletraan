@@ -25,8 +25,12 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.pinterest.deployservice.bean.DeployBean;
+import com.pinterest.deployservice.bean.DeployState;
 import com.pinterest.deployservice.bean.EnvironBean;
 import com.pinterest.deployservice.bean.ScheduleBean;
+import com.pinterest.deployservice.bean.ScheduleState;
+import com.pinterest.deployservice.dao.DeployDAO;
 import com.pinterest.deployservice.dao.EnvironDAO;
 import com.pinterest.deployservice.dao.ScheduleDAO;
 import com.pinterest.teletraan.TeletraanServiceContext;
@@ -35,6 +39,7 @@ import java.util.ArrayList;
 import javax.ws.rs.core.SecurityContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 
 class SchedulesTest {
@@ -43,6 +48,7 @@ class SchedulesTest {
 
     private EnvironDAO environDAO;
     private ScheduleDAO scheduleDAO;
+    private DeployDAO deployDAO;
     private SecurityContext sc;
     private Schedules sut;
 
@@ -50,9 +56,11 @@ class SchedulesTest {
     void setUp() {
         environDAO = mock(EnvironDAO.class);
         scheduleDAO = mock(ScheduleDAO.class);
+        deployDAO = mock(DeployDAO.class);
         TeletraanServiceContext context = new TeletraanServiceContext();
         context.setEnvironDAO(environDAO);
         context.setScheduleDAO(scheduleDAO);
+        context.setDeployDAO(deployDAO);
         sc = mock(SecurityContext.class);
         when(sc.getUserPrincipal()).thenReturn(new UserPrincipal("user", new ArrayList<>()));
         sut = new Schedules(context);
@@ -73,6 +81,34 @@ class SchedulesTest {
     }
 
     @Test
+    void updateSchedule_startsNewScheduleWhenDeployIsAlreadyRunning() throws Exception {
+        EnvironBean envBean = new EnvironBean();
+        envBean.setDeploy_id("deploy-1");
+        when(environDAO.getByStage(ENV, STAGE)).thenReturn(envBean);
+        when(deployDAO.getById("deploy-1")).thenReturn(deployIn(DeployState.RUNNING));
+
+        ScheduleBean result = sut.updateSchedule(sc, ENV, STAGE, newScheduleRequest());
+
+        ArgumentCaptor<ScheduleBean> started = ArgumentCaptor.forClass(ScheduleBean.class);
+        verify(scheduleDAO).update(started.capture(), eq(result.getId()));
+        assertEquals(ScheduleState.RUNNING, started.getValue().getState());
+        assertEquals(1, started.getValue().getCurrent_session());
+        assertEquals(ScheduleState.RUNNING, result.getState());
+    }
+
+    @Test
+    void updateSchedule_leavesNewScheduleNotStartedWhenDeployIsDone() throws Exception {
+        EnvironBean envBean = new EnvironBean();
+        envBean.setDeploy_id("deploy-1");
+        when(environDAO.getByStage(ENV, STAGE)).thenReturn(envBean);
+        when(deployDAO.getById("deploy-1")).thenReturn(deployIn(DeployState.SUCCEEDED));
+
+        sut.updateSchedule(sc, ENV, STAGE, newScheduleRequest());
+
+        verify(scheduleDAO, never()).update(any(ScheduleBean.class), anyString());
+    }
+
+    @Test
     void updateSchedule_updatesExistingScheduleInPlace() throws Exception {
         EnvironBean envBean = new EnvironBean();
         envBean.setSchedule_id("schedule-1");
@@ -85,6 +121,12 @@ class SchedulesTest {
         verify(scheduleDAO, never()).insert(any(ScheduleBean.class));
         verify(environDAO, never()).updateScheduleId(anyString(), anyString(), anyString());
         verify(environDAO, never()).update(anyString(), anyString(), any(EnvironBean.class));
+    }
+
+    private static DeployBean deployIn(DeployState state) {
+        DeployBean deploy = new DeployBean();
+        deploy.setState(state);
+        return deploy;
     }
 
     private static ScheduleBean newScheduleRequest() {
