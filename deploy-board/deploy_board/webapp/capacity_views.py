@@ -15,6 +15,7 @@
 # -*- coding: utf-8 -*-
 """Collection of all env promote config views"""
 
+import base64
 import json
 import logging
 from django.http import Http404, HttpResponse
@@ -38,6 +39,26 @@ from deploy_board.settings import (
 
 
 logger = logging.getLogger(__name__)
+
+
+def _build_emergency_prefill_token(env_name, stage_name):
+    """Build the ``prefill`` query-param value for the Emergency Entitlement CTA.
+
+    Matches pinconsole's ``buildPrefillToken`` in ``EntitlementsRequestForm.tsx``
+    (compact JSON, base64url-encoded, no padding). Pre-checks the Emergency
+    toggle and pre-selects the service, which pinconsole cascades through to
+    auto-populate Project, Budget Org, and any matching existing entitlement.
+    """
+    payload = json.dumps(
+        {
+            "emergencyRequest": True,
+            "service": "{0}-{1}".format(env_name, stage_name),
+        },
+        separators=(",", ":"),
+    )
+    return (
+        base64.urlsafe_b64encode(payload.encode("utf-8")).rstrip(b"=").decode("ascii")
+    )
 
 
 class EnvCapacityConfigView(View):
@@ -136,6 +157,7 @@ class EnvCapacityConfigView(View):
             "is_managed_resource": is_managed_resource,
             "entitlements_ui_link": ENTITLEMENTS_UI_LINK,
             "entitlement_support": ENTITLEMENT_SUPPORT,
+            "emergency_prefill_token": _build_emergency_prefill_token(name, stage),
         }
         data["info"] = json.dumps(data)
         return render(request, "configs/capacity.html", data)
