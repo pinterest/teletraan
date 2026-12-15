@@ -48,7 +48,9 @@ class BuildEmergencyPrefillTokenTest(SimpleTestCase):
         # The standard-base64 chars `+` and `/` would url-encode and change the
         # token's shape on the wire; `=` is the padding pinconsole's encoder
         # strips. None of them should appear.
-        token = _build_emergency_prefill_token("granulate", "webapp-indexer-entitlement")
+        token = _build_emergency_prefill_token(
+            "granulate", "webapp-indexer-entitlement"
+        )
 
         self.assertNotIn("+", token)
         self.assertNotIn("/", token)
