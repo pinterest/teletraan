@@ -27,6 +27,10 @@ public class SetClause {
         values = new ArrayList<Object>();
     }
 
+    public boolean isEmpty() {
+        return clauseSB.length() == 0;
+    }
+
     public String getClause() {
         clauseSB.setLength(clauseSB.length() - 1);
         return clauseSB.toString();

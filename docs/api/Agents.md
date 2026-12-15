@@ -286,7 +286,7 @@ PUT /v1/envs/{envName}/{stageName}/agents/{hostId}
 
 
 ##### Description
-Updates host agent specified by given environment name, stage name, and host id with given agent object
+Updates the agent identified by the environment, stage, and host in the path. Host and environment identity fields in the body are ignored. Any supplied deploy ID must belong to the specified environment stage.
 
 
 ##### Parameters
