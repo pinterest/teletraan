@@ -18,6 +18,9 @@
 import json
 from django.conf import settings
 from django import template
+from django.core.serializers.json import DjangoJSONEncoder
+from django.utils import html
+from django.utils.safestring import mark_safe
 from datetime import datetime, timedelta
 from collections import Mapping
 import time
@@ -39,6 +42,20 @@ from deploy_board.webapp.agent_report import AgentStatistics
 
 register = template.Library()
 logger = logging.getLogger(__name__)
+
+if not hasattr(html, "json_script"):
+    # Backport the built-in filter for the Django version pinned by deploy-board CI.
+    @register.filter
+    def json_script(value, element_id):
+        data = json.dumps(value, cls=DjangoJSONEncoder).translate(
+            {ord("<"): r"\u003C", ord(">"): r"\u003E", ord("&"): r"\u0026"}
+        )
+        return html.format_html(
+            '<script id="{}" type="application/json">{}</script>',
+            element_id,
+            mark_safe(data),
+        )
+
 
 _STATES_TO_TIPS = {
     "RUNNING": "Deploy is ongoing as expected",

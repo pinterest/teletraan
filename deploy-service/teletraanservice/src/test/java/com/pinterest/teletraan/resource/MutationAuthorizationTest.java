@@ -18,6 +18,7 @@ package com.pinterest.teletraan.resource;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -78,7 +79,7 @@ class MutationAuthorizationTest {
     private static final String BUILD_NAME = "build-name";
     private static final String ENV_NAME = "environment";
     private static final String STAGE_NAME = "prod";
-    private static final String PIPELINE = "pipeline";
+    private static final String PIPELINE = "https://example.com/pipeline";
     private static final TagDAO TAG_DAO = mock(TagDAO.class);
     private static final PindeployDAO PINDEPLOY_DAO = mock(PindeployDAO.class);
     private static final Map<String, TagBean> STORED_TAGS = new HashMap<>();
@@ -410,6 +411,47 @@ class MutationAuthorizationTest {
         verify(PINDEPLOY_DAO).insertOrUpdate(any(PindeployBean.class));
     }
 
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "http://example.com/path",
+                "https://example.com:8443/path?q=one#section",
+                "https://bücher.example/path",
+                "https://bücher.example:8443/path"
+            })
+    void validPipelineUrlsAreStoredUnchanged(String pipeline) throws Exception {
+        try (Response response =
+                request(enableTarget(ENV_NAME, STAGE_NAME, pipeline), ENV_TOKEN)
+                        .post(Entity.json(""))) {
+            assertEquals(204, response.getStatus());
+        }
+        verify(PINDEPLOY_DAO).insertOrUpdate(argThat(bean -> pipeline.equals(bean.getPipeline())));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "ftp://example.com/path",
+                "relative/path",
+                "https:///path",
+                "https://user@example.com/path",
+                "https://user@bücher.example/path",
+                "https://bücher.example:invalid/path",
+                "https://bücher.example:65536/path",
+                "https://example.com/with space",
+                "https://example.com/with\\slash",
+                "https://example.com:65536/path",
+                "https://example.com/%zz"
+            })
+    void invalidPipelineUrlsAreRejected(String pipeline) throws Exception {
+        try (Response response =
+                request(enableTarget(ENV_NAME, STAGE_NAME, pipeline), ENV_TOKEN)
+                        .post(Entity.json(""))) {
+            assertEquals(400, response.getStatus());
+        }
+        verify(PINDEPLOY_DAO, never()).insertOrUpdate(any(PindeployBean.class));
+    }
+
     @Test
     void environmentOperatorCannotEnableAnotherEnvironmentPindeploy() throws Exception {
         try (Response response =
@@ -608,10 +650,14 @@ class MutationAuthorizationTest {
     }
 
     private static WebTarget enableTarget(String environment, String stage) {
+        return enableTarget(environment, stage, PIPELINE);
+    }
+
+    private static WebTarget enableTarget(String environment, String stage, String pipeline) {
         return EXT.target("/v1/pindeploy/enable")
                 .queryParam("envName", environment)
                 .queryParam("stageName", stage)
-                .queryParam("pipeline", PIPELINE);
+                .queryParam("pipeline", pipeline);
     }
 
     private static WebTarget disableTarget() {

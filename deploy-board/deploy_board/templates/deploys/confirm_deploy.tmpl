@@ -1,3 +1,4 @@
+{% load pindeploy %}
 {% load utils %}
 {% load static %}
 <div class="modal fade" id="confirmDeployModalId" tabindex="-1" role="dialog"
@@ -72,7 +73,7 @@
                     {% if pindeploy_config.isPindeploy %}
                     <div class="alert alert-warning" role="alert">
                         <strong>Warning!</strong> This stage is managed by Pindeploy. Deployments should be performed using
-                        this <a href="{{ pindeploy_config.pipeline }}" target="_blank">pipeline</a>.
+                        this {% pindeploy_pipeline_link pindeploy_config.pipeline %}.
                         Creating a deployment from other sources (such as Teletraan) will disable resource management in the PinDeploy pipeline.
                         This means PinDeploy will stop automatically deploying new builds to the stage/resource in this pipeline.
                         Only proceed this way in case of emergency, and remember to re-enable resource management in PinDeploy once the emergency is resolved.

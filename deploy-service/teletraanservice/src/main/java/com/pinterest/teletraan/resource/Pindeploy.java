@@ -24,6 +24,9 @@ import com.pinterest.teletraan.TeletraanServiceContext;
 import com.pinterest.teletraan.universal.security.ResourceAuthZInfo;
 import com.pinterest.teletraan.universal.security.bean.AuthZResource;
 import io.swagger.annotations.*;
+import java.net.IDN;
+import java.net.URI;
+import java.net.URISyntaxException;
 import javax.annotation.security.RolesAllowed;
 import javax.validation.constraints.NotEmpty;
 import javax.ws.rs.*;
@@ -42,6 +45,8 @@ import org.slf4j.LoggerFactory;
 @Consumes(MediaType.APPLICATION_JSON)
 public class Pindeploy {
     private static final Logger LOG = LoggerFactory.getLogger(Pindeploy.class);
+    private static final String INVALID_PIPELINE_URL =
+            "Pipeline must be an absolute HTTP(S) URL with a host";
     private PindeployDAO pindeployDAO;
     private EnvironDAO environDAO;
 
@@ -96,6 +101,7 @@ public class Pindeploy {
             @NotEmpty @QueryParam("stageName") String stageName,
             @NotEmpty @QueryParam("pipeline") String pipeline)
             throws Exception {
+        validatePipelineUrl(pipeline);
         EnvironBean envBean = Utils.getEnvStage(environDAO, envName, stageName);
         String operator = sc.getUserPrincipal().getName();
         PindeployBean pindeployBean = new PindeployBean();
@@ -107,5 +113,42 @@ public class Pindeploy {
                 String.format(
                         "Successfully updated pindeploy pipeline for %s/%s by %s",
                         envName, stageName, operator));
+    }
+
+    private static void validatePipelineUrl(String pipeline) {
+        if (pipeline == null
+                || pipeline.codePoints()
+                        .anyMatch(
+                                c ->
+                                        c == '\\'
+                                                || Character.isWhitespace(c)
+                                                || Character.isSpaceChar(c)
+                                                || Character.isISOControl(c))) {
+            throw new BadRequestException(INVALID_PIPELINE_URL);
+        }
+        try {
+            URI url = new URI(pipeline);
+            String authority = url.getRawAuthority();
+            if (!("http".equalsIgnoreCase(url.getScheme())
+                            || "https".equalsIgnoreCase(url.getScheme()))
+                    || authority == null
+                    || authority.indexOf('@') >= 0
+                    || authority.endsWith(":")) {
+                throw new BadRequestException(INVALID_PIPELINE_URL);
+            }
+            URI hostUrl = url;
+            if (url.getHost() == null) {
+                int portSeparator = authority.lastIndexOf(':');
+                String host = portSeparator < 0 ? authority : authority.substring(0, portSeparator);
+                String port = portSeparator < 0 ? "" : authority.substring(portSeparator);
+                String asciiHost = IDN.toASCII(host, IDN.USE_STD3_ASCII_RULES);
+                hostUrl = new URI(url.getScheme() + "://" + asciiHost + port);
+            }
+            if (hostUrl.getHost() == null || hostUrl.getPort() > 65535) {
+                throw new BadRequestException(INVALID_PIPELINE_URL);
+            }
+        } catch (URISyntaxException | IllegalArgumentException e) {
+            throw new BadRequestException(INVALID_PIPELINE_URL);
+        }
     }
 }

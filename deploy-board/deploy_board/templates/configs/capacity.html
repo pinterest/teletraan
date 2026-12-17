@@ -58,14 +58,15 @@
 </div>
 {% include "environs/env_tabs.tmpl" with envTabKind="config/capacity" %}
 
+{{ capacity_info|json_script:"capacity-info" }}
 <script>
 
-window.info = {{info | safe}}
+window.info = JSON.parse(document.getElementById("capacity-info").textContent);
 window.env = info.env;
 window.hosts = info.hosts;
 window.groups = info.groups;
 window.showExistingCapacity = !window.info.is_pinterest || getUrlParameter("addexisting") || (hosts!=null && hosts.length>0)||(groups!=null && groups.length>0)
-const deployServiceWikiUrl = "{{conflicting_deploy_service_wiki_url}}";
+const deployServiceWikiUrl = info.conflicting_deploy_service_wiki_url;
 let clusterConfigs;
 if (info.is_pinterest){
     hasCMPCluster = info.basic_cluster_info != null;

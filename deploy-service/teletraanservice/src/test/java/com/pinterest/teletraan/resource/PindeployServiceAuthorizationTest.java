@@ -70,7 +70,7 @@ class PindeployServiceAuthorizationTest {
     private static final String ENV_NAME = "environment";
     private static final String STAGE_NAME = "prod";
     private static final String ENV_ID = "environment-id";
-    private static final String PIPELINE = "pipeline";
+    private static final String PIPELINE = "https://example.com/pipeline";
     private static final AuthZResource ENV_STAGE = new AuthZResource(ENV_NAME, STAGE_NAME);
     private static final PindeployDAO PINDEPLOY_DAO = mock(PindeployDAO.class);
     private static final TagDAO TAG_DAO = mock(TagDAO.class);
