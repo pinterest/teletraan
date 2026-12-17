@@ -96,7 +96,10 @@ public class DBAgentDAOImpl implements AgentDAO {
 
     @Override
     public void update(String hostId, String envId, AgentBean agentBean) throws Exception {
-        SetClause setClause = agentBean.genSetClause();
+        SetClause setClause = agentBean.genUpdateSetClause();
+        if (setClause.isEmpty()) {
+            return;
+        }
         String clause = String.format(UPDATE_AGENT_TEMPLATE, setClause.getClause());
         setClause.addValue(hostId);
         setClause.addValue(envId);

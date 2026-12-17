@@ -18,6 +18,7 @@ package com.pinterest.teletraan.resource;
 import com.pinterest.deployservice.bean.*;
 import com.pinterest.deployservice.dao.AgentDAO;
 import com.pinterest.deployservice.dao.AgentErrorDAO;
+import com.pinterest.deployservice.dao.DeployDAO;
 import com.pinterest.deployservice.dao.EnvironDAO;
 import com.pinterest.teletraan.TeletraanServiceContext;
 import com.pinterest.teletraan.universal.security.ResourceAuthZInfo;
@@ -44,6 +45,7 @@ public class EnvAgents {
     private EnvironDAO environDAO;
     private AgentDAO agentDAO;
     private AgentErrorDAO agentErrorDAO;
+    private final DeployDAO deployDAO;
 
     public enum CountActionType {
         SERVING,
@@ -56,6 +58,7 @@ public class EnvAgents {
         environDAO = context.getEnvironDAO();
         agentDAO = context.getAgentDAO();
         agentErrorDAO = context.getAgentErrorDAO();
+        deployDAO = context.getDeployDAO();
     }
 
     @GET
@@ -102,8 +105,9 @@ public class EnvAgents {
     @ApiOperation(
             value = "Update host agent",
             notes =
-                    "Updates host agent specified by given environment name, stage name, and host id with given "
-                            + "agent object")
+                    "Updates the agent identified by the environment, stage, and host in the path. "
+                            + "Host and environment identity fields in the body are ignored. "
+                            + "Any supplied deploy ID must belong to the specified environment stage.")
     @RolesAllowed(TeletraanPrincipalRole.Names.EXECUTE)
     @ResourceAuthZInfo(
             type = AuthZResource.Type.ENV_STAGE,
@@ -117,16 +121,23 @@ public class EnvAgents {
             @ApiParam(value = "Host id", required = true) @PathParam("hostId") String hostId,
             @ApiParam(value = "Agent object to update with", required = true) AgentBean agentBean)
             throws Exception {
-        EnvironBean envBean = Utils.getEnvStage(environDAO, envName, stageName);
+        if (agentBean == null) {
+            throw new BadRequestException("Agent update body is required.");
+        }
+        String envId = Utils.getEnvStage(environDAO, envName, stageName).getEnv_id();
+        String deployId = agentBean.getDeploy_id();
+        if (deployId != null) {
+            DeployBean deploy = deployDAO.getById(deployId);
+            if (deploy == null || !envId.equals(deploy.getEnv_id())) {
+                throw new BadRequestException(
+                        "Deploy must belong to the requested environment stage.");
+            }
+            agentBean.setDeploy_id(deploy.getDeploy_id());
+        }
+
         String operator = sc.getUserPrincipal().getName();
-        agentDAO.update(hostId, envBean.getEnv_id(), agentBean);
-        LOG.info(
-                "Successfully updated agent {} with {} in env {}/{} by {}.",
-                hostId,
-                agentBean,
-                envName,
-                stageName,
-                operator);
+        agentDAO.update(hostId, envId, agentBean);
+        LOG.info("Updated agent {} in env {}/{} by {}.", hostId, envName, stageName, operator);
     }
 
     @PUT

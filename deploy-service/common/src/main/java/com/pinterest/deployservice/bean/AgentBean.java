@@ -202,6 +202,17 @@ public class AgentBean extends BaseBean implements Updatable {
         clause.addColumn("host_id", host_id);
         clause.addColumn("host_name", host_name);
         clause.addColumn("env_id", env_id);
+        addUpdateColumns(clause);
+        return clause;
+    }
+
+    public SetClause genUpdateSetClause() {
+        SetClause clause = new SetClause();
+        addUpdateColumns(clause);
+        return clause;
+    }
+
+    private void addUpdateColumns(SetClause clause) {
         clause.addColumn("deploy_id", deploy_id);
         clause.addColumn("deploy_stage", deploy_stage);
         clause.addColumn("last_err_no", last_err_no);
@@ -215,7 +226,6 @@ public class AgentBean extends BaseBean implements Updatable {
         clause.addColumn("first_deploy_time", first_deploy_time);
         clause.addColumn("stage_start_date", stage_start_date);
         clause.addColumn("container_health_status", container_health_status);
-        return clause;
     }
 
     public static final String UPDATE_CLAUSE =
