@@ -284,6 +284,10 @@ public class CommonHandler {
             return;
         }
         ScheduleBean schedule = scheduleDAO.getById(scheduleId);
+        // A NOT_STARTED schedule is still at session 0, which has no host count.
+        if (schedule.getState() == ScheduleState.NOT_STARTED) {
+            return;
+        }
         String hostNumbers = schedule.getHost_numbers();
         String cooldownTimes = schedule.getCooldown_times();
         Integer currentSession = schedule.getCurrent_session();

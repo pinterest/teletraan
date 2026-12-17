@@ -22,9 +22,15 @@ import static com.pinterest.deployservice.handler.DeployHandler.ERROR_STAGE_REQU
 import static com.pinterest.deployservice.handler.DeployHandler.ERROR_STAGE_REQUIRES_SOX_BUILD_COMPLIANT_STAGE;
 import static com.pinterest.deployservice.handler.DeployHandler.PRIVATE_BUILD_SCM_BRANCH;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.pinterest.deployservice.ServiceContext;
@@ -32,25 +38,36 @@ import com.pinterest.deployservice.allowlists.BuildAllowlistImpl;
 import com.pinterest.deployservice.bean.BuildBean;
 import com.pinterest.deployservice.bean.EnvType;
 import com.pinterest.deployservice.bean.EnvironBean;
+import com.pinterest.deployservice.bean.ScheduleBean;
+import com.pinterest.deployservice.bean.ScheduleState;
 import com.pinterest.deployservice.common.InvalidBuildException;
 import com.pinterest.deployservice.dao.BuildDAO;
+import com.pinterest.deployservice.dao.EnvironDAO;
+import com.pinterest.deployservice.dao.ScheduleDAO;
 import java.util.ArrayList;
 import javax.ws.rs.WebApplicationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 public class DeployHandlerTest {
     private static DeployHandler deployHandler;
     private BuildDAO buildDAO;
+    private EnvironDAO environDAO;
+    private ScheduleDAO scheduleDAO;
     private final String BUILD_ID = "buildId01";
     private final String NON_PRIVATE_BUILD_SCM_BRANCH = "non_private";
     private final String FAIL_MESSAGE = "Should have thrown WebApplicationException: %s";
 
     private ServiceContext createMockServiceContext() throws Exception {
         buildDAO = mock(BuildDAO.class);
+        environDAO = mock(EnvironDAO.class);
+        scheduleDAO = mock(ScheduleDAO.class);
 
         ServiceContext serviceContext = new ServiceContext();
         serviceContext.setBuildDAO(buildDAO);
+        serviceContext.setEnvironDAO(environDAO);
+        serviceContext.setScheduleDAO(scheduleDAO);
         serviceContext.setBuildAllowlist(
                 new BuildAllowlistImpl(new ArrayList<>(), new ArrayList<>(), new ArrayList<>()));
         return serviceContext;
@@ -184,5 +201,46 @@ public class DeployHandlerTest {
         envBean.setAllow_private_build(false);
 
         return envBean;
+    }
+
+    @Test
+    public void startPendingSchedule_startsAScheduleAttachedDuringTheDeploy() throws Exception {
+        givenAttachedSchedule(ScheduleState.NOT_STARTED);
+
+        deployHandler.startPendingSchedule("env-id");
+
+        ArgumentCaptor<ScheduleBean> started = ArgumentCaptor.forClass(ScheduleBean.class);
+        verify(scheduleDAO).update(started.capture(), eq("schedule-1"));
+        assertEquals(ScheduleState.RUNNING, started.getValue().getState());
+        assertEquals(1, started.getValue().getCurrent_session());
+    }
+
+    @Test
+    public void startPendingSchedule_leavesAStartedScheduleAlone() throws Exception {
+        givenAttachedSchedule(ScheduleState.COOLING_DOWN);
+
+        deployHandler.startPendingSchedule("env-id");
+
+        verify(scheduleDAO, never()).update(any(), anyString());
+    }
+
+    @Test
+    public void startPendingSchedule_doesNothingWithoutASchedule() throws Exception {
+        when(environDAO.getById("env-id")).thenReturn(new EnvironBean());
+
+        deployHandler.startPendingSchedule("env-id");
+
+        verify(scheduleDAO, never()).getById(anyString());
+        verify(scheduleDAO, never()).update(any(), anyString());
+    }
+
+    private void givenAttachedSchedule(ScheduleState state) throws Exception {
+        EnvironBean env = new EnvironBean();
+        env.setSchedule_id("schedule-1");
+        when(environDAO.getById("env-id")).thenReturn(env);
+        ScheduleBean schedule = new ScheduleBean();
+        schedule.setId("schedule-1");
+        schedule.setState(state);
+        when(scheduleDAO.getById("schedule-1")).thenReturn(schedule);
     }
 }

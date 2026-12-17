@@ -124,6 +124,19 @@ public class CommonHandlerTest {
                 Arguments.of(ScheduleState.NOT_STARTED), Arguments.of(ScheduleState.FINAL));
     }
 
+    @Test
+    public void testTransitionSchedule_NotStartedAtSessionZero() throws Exception {
+        ScheduleBean schedule = createScheduleBean(ScheduleState.NOT_STARTED);
+        schedule.setCurrent_session(0);
+        EnvironBean environ = createRandomEnvironBean();
+        environ.setSchedule_id(schedule.getId());
+        when(scheduleDAO.getById(eq(schedule.getId()))).thenReturn(schedule);
+
+        commonHandler.transitionSchedule(environ);
+
+        verify(scheduleDAO, times(0)).update(any(), any());
+    }
+
     @ParameterizedTest
     @MethodSource("runningSchedules")
     public void testTransitonSchedule_ScheduleRunning(
