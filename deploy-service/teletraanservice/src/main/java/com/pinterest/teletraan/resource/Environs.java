@@ -207,7 +207,8 @@ public class Environs {
             EnvironBean newEnvironBean = new EnvironBean();
             newEnvironBean.setEnv_name(environBean.getEnv_name());
             newEnvironBean.setStage_name(environBean.getStage_name());
-            environmentHandler.validateClusterClaim(newEnvironBean, environBean.getCluster_name());
+            environmentHandler.validateClusterClaim(
+                    sc.getUserPrincipal(), newEnvironBean, environBean.getCluster_name());
         }
 
         String operator = sc.getUserPrincipal().getName();

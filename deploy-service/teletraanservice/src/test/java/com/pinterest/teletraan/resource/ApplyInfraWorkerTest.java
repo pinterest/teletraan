@@ -30,6 +30,7 @@ import com.pinterest.deployservice.bean.rodimus.RodimusAutoScalingPolicies;
 import com.pinterest.deployservice.bean.rodimus.RodimusAutoScalingPolicy;
 import com.pinterest.deployservice.bean.rodimus.RodimusScheduledAction;
 import com.pinterest.deployservice.dao.EnvironDAO;
+import com.pinterest.deployservice.dao.GroupDAO;
 import com.pinterest.deployservice.dao.UtilDAO;
 import com.pinterest.deployservice.dao.WorkerJobDAO;
 import com.pinterest.deployservice.rodimus.RodimusManager;
@@ -42,6 +43,8 @@ import java.util.Optional;
 import javax.ws.rs.ForbiddenException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
@@ -49,6 +52,7 @@ class ApplyInfraWorkerTest {
 
     private TeletraanServiceContext mockContext;
     private EnvironDAO mockEnvironDAO;
+    private GroupDAO mockGroupDAO;
     private EnvironmentHandler mockEnvHandler;
     private RodimusManager mockRodimusManager;
     private UtilDAO mockUtilDAO;
@@ -61,12 +65,14 @@ class ApplyInfraWorkerTest {
     void setUp() {
         mockContext = mock(TeletraanServiceContext.class);
         mockEnvironDAO = mock(EnvironDAO.class);
+        mockGroupDAO = mock(GroupDAO.class);
         mockEnvHandler = mock(EnvironmentHandler.class);
         mockRodimusManager = mock(RodimusManager.class);
         mockUtilDAO = mock(UtilDAO.class);
         mockWorkerJobDAO = mock(WorkerJobDAO.class);
 
         when(mockContext.getEnvironDAO()).thenReturn(mockEnvironDAO);
+        when(mockContext.getGroupDAO()).thenReturn(mockGroupDAO);
         when(mockContext.getRodimusManager()).thenReturn(mockRodimusManager);
         when(mockContext.getUtilDAO()).thenReturn(mockUtilDAO);
         when(mockContext.getWorkerJobDAO()).thenReturn(mockWorkerJobDAO);
@@ -120,7 +126,7 @@ class ApplyInfraWorkerTest {
         when(mockWorkerJobDAO.getById("1")).thenReturn(runningJob);
 
         // No pre-existing cluster triggers creation branch
-        when(mockRodimusManager.getClusterInfoPublicIdsBean("CLUSTER-NEW")).thenReturn(null);
+        when(mockEnvHandler.getRodimusClusterIfPresent("CLUSTER-NEW")).thenReturn(null);
         when(mockRodimusManager.getClusterScalingPolicies(any()))
                 .thenReturn(RodimusAutoScalingPolicies.builder().build());
 
@@ -175,7 +181,7 @@ class ApplyInfraWorkerTest {
 
         // Cluster exists
         ClusterInfoPublicIdsBean existBean = mock(ClusterInfoPublicIdsBean.class);
-        when(mockRodimusManager.getClusterInfoPublicIdsBean("CLUSTER-EXIST")).thenReturn(existBean);
+        when(mockEnvHandler.getRodimusClusterIfPresent("CLUSTER-EXIST")).thenReturn(existBean);
         when(mockRodimusManager.getClusterScalingPolicies(any()))
                 .thenReturn(RodimusAutoScalingPolicies.builder().build());
 
@@ -190,6 +196,40 @@ class ApplyInfraWorkerTest {
         verify(mockEnvHandler, never()).updateEnvironment(any(), any(), any(), any(), any());
         verify(mockEnvHandler, never())
                 .createCapacityForHostOrGroup(any(), any(), any(), any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void failedClusterCreationRestoresPreviousBinding(boolean hadCapacity) throws Exception {
+        String clusterName = "new-cluster";
+        WorkerJobBean job =
+                makeJobBean(
+                        "1",
+                        WorkerJobBean.Status.INITIALIZED,
+                        makeInfraConfigJson(clusterName, "env", "stage", "op"));
+        when(mockWorkerJobDAO.getOldestByJobTypeStatus(any(), any(), anyInt()))
+                .thenReturn(Collections.singletonList(job));
+        when(mockWorkerJobDAO.getById("1")).thenReturn(job);
+        when(mockUtilDAO.getLock(any())).thenReturn(mock(Connection.class));
+
+        EnvironBean env = new EnvironBean();
+        env.setEnv_id("env-id");
+        env.setCluster_name("previous-cluster");
+        when(mockEnvironDAO.getByStage("env", "stage")).thenReturn(env);
+        when(mockGroupDAO.getCapacityGroups("env-id"))
+                .thenReturn(
+                        hadCapacity
+                                ? Collections.singletonList(clusterName)
+                                : Collections.emptyList());
+        doThrow(new IllegalStateException("Cluster creation failed"))
+                .when(mockRodimusManager)
+                .createClusterWithEnvPublicIds(eq(clusterName), eq("env"), eq("stage"), any());
+
+        worker.run();
+
+        verify(mockEnvironDAO).restoreClusterBinding("env-id", clusterName, "previous-cluster");
+        verify(mockGroupDAO, times(hadCapacity ? 0 : 1)).removeGroupCapacity("env-id", clusterName);
+        verify(mockWorkerJobDAO).updateStatus(eq(job), eq(WorkerJobBean.Status.FAILED), anyLong());
     }
 
     @Test
@@ -247,7 +287,7 @@ class ApplyInfraWorkerTest {
         job.setConfig(configJson);
 
         ClusterInfoPublicIdsBean existBean = mock(ClusterInfoPublicIdsBean.class);
-        when(mockRodimusManager.getClusterInfoPublicIdsBean(clusterName)).thenReturn(existBean);
+        when(mockEnvHandler.getRodimusClusterIfPresent(clusterName)).thenReturn(existBean);
 
         // Prepare mocks for scaling policies
         RodimusAutoScalingPolicy existingPolicy = mock(RodimusAutoScalingPolicy.class);
@@ -311,7 +351,7 @@ class ApplyInfraWorkerTest {
                 .thenReturn(Collections.singletonList(job));
         when(mockUtilDAO.getLock(any())).thenReturn(mock(Connection.class));
         when(mockWorkerJobDAO.getById("4")).thenReturn(job);
-        when(mockRodimusManager.getClusterInfoPublicIdsBean("OTHER-ENVS-CLUSTER"))
+        when(mockEnvHandler.getRodimusClusterIfPresent("OTHER-ENVS-CLUSTER"))
                 .thenReturn(mock(ClusterInfoPublicIdsBean.class));
         doThrow(new ForbiddenException("not owned"))
                 .when(mockEnvHandler)
@@ -332,15 +372,17 @@ class ApplyInfraWorkerTest {
 
     @Test
     void testRunInternal_invalidClusterName_noRodimusCalls() throws Exception {
+        String invalidName = "victim/../other";
         WorkerJobBean job =
                 makeJobBean(
                         "5",
                         WorkerJobBean.Status.INITIALIZED,
-                        makeInfraConfigJson("victim/../other", "env", "stage", "op"));
+                        makeInfraConfigJson(invalidName, "env", "stage", "op"));
         when(mockWorkerJobDAO.getOldestByJobTypeStatus(any(), any(), anyInt()))
                 .thenReturn(Collections.singletonList(job));
         when(mockUtilDAO.getLock(any())).thenReturn(mock(Connection.class));
         when(mockWorkerJobDAO.getById("5")).thenReturn(job);
+        when(mockEnvHandler.getRodimusClusterIfPresent(invalidName)).thenCallRealMethod();
 
         worker.run();
 

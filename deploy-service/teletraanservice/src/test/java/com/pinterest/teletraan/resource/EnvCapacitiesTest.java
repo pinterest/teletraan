@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -44,10 +45,10 @@ import javax.ws.rs.ForbiddenException;
 import javax.ws.rs.InternalServerErrorException;
 import javax.ws.rs.core.SecurityContext;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
@@ -174,8 +175,9 @@ class EnvCapacitiesTest {
                 Arguments.of(EnvCapacities.CapacityType.HOST));
     }
 
-    @Test
-    void addGroupSuccess() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void addGroupSuccess(boolean hasOwner) throws Exception {
         // Given the parameters
         String envName = "testEnvName";
         String stageName = "testStageName";
@@ -187,7 +189,7 @@ class EnvCapacitiesTest {
         // And the mock dependencies
         EnvironBean envBean = EnvironBeanFixture.createRandomEnvironBean();
         when(environDAO.getByStage(envName, stageName)).thenReturn(envBean);
-        when(environDAO.getByCluster(capacityGroup)).thenReturn(envBean);
+        when(environDAO.getByCluster(capacityGroup)).thenReturn(hasOwner ? envBean : null);
         AuthZResource authZResource =
                 new AuthZResource(envBean.getEnv_name(), envBean.getStage_name());
         when(authorizer.authorize(
@@ -200,7 +202,7 @@ class EnvCapacitiesTest {
         // Verify mock calls
         verify(environDAO).getByStage(envName, stageName);
         verify(environDAO).getByCluster(capacityGroup);
-        verify(authorizer)
+        verify(authorizer, times(hasOwner ? 1 : 0))
                 .authorize(principal, TeletraanPrincipalRole.Names.WRITE, authZResource, null);
         verify(groupDAO).addGroupCapacity(envBean.getEnv_id(), capacityGroup);
     }

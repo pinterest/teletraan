@@ -18,23 +18,34 @@ package com.pinterest.teletraan.handler;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import com.pinterest.deployservice.bean.ClusterInfoPublicIdsBean;
 import com.pinterest.deployservice.bean.EnvType;
 import com.pinterest.deployservice.bean.EnvironBean;
+import com.pinterest.deployservice.bean.TeletraanPrincipalRole;
 import com.pinterest.deployservice.dao.EnvironDAO;
 import com.pinterest.deployservice.dao.GroupDAO;
 import com.pinterest.deployservice.dao.HostDAO;
 import com.pinterest.deployservice.handler.ConfigHistoryHandler;
 import com.pinterest.deployservice.handler.EnvironHandler;
+import com.pinterest.deployservice.rodimus.RodimusManager;
 import com.pinterest.teletraan.TeletraanServiceContext;
+import com.pinterest.teletraan.config.AuthorizationFactory;
 import com.pinterest.teletraan.resource.EnvCapacities.CapacityType;
 import com.pinterest.teletraan.resource.Utils;
+import com.pinterest.teletraan.universal.security.AnonymousAuthFilter;
+import com.pinterest.teletraan.universal.security.TeletraanAuthorizer;
+import com.pinterest.teletraan.universal.security.bean.AuthZResource;
+import com.pinterest.teletraan.universal.security.bean.TeletraanPrincipal;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Optional;
+import javax.ws.rs.ClientErrorException;
 import javax.ws.rs.ForbiddenException;
 import javax.ws.rs.WebApplicationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.*;
 
 class EnvironmentHandlerTest {
@@ -44,6 +55,9 @@ class EnvironmentHandlerTest {
     @Mock private EnvironHandler mockEnvironHandler;
     @Mock private GroupDAO mockGroupDAO;
     @Mock private HostDAO mockHostDAO;
+    @Mock private RodimusManager mockRodimusManager;
+    @Mock private AuthorizationFactory mockAuthorizationFactory;
+    @Mock private TeletraanAuthorizer<TeletraanPrincipal> mockAuthorizer;
     @Mock private TeletraanServiceContext mockContext;
 
     private EnvironmentHandler handler;
@@ -56,6 +70,10 @@ class EnvironmentHandlerTest {
         when(mockContext.getEnvironDAO()).thenReturn(mockEnvironDAO);
         when(mockContext.getGroupDAO()).thenReturn(mockGroupDAO);
         when(mockContext.getHostDAO()).thenReturn(mockHostDAO);
+        when(mockContext.getRodimusManager()).thenReturn(mockRodimusManager);
+        when(mockContext.getAuthorizationFactory()).thenReturn(mockAuthorizationFactory);
+        when(mockAuthorizationFactory.createSecondaryAuthorizer(eq(mockContext), any()))
+                .thenReturn(mockAuthorizer);
 
         // Use real constructor, but inject our mocks after (quick hack)
         handler = new EnvironmentHandler(mockContext);
@@ -251,6 +269,7 @@ class EnvironmentHandlerTest {
         EnvironBean own = env("id1", "own-asg", null);
         EnvironBean unbound = env("id1", null, null);
         when(mockEnvironDAO.getByCluster("own-asg")).thenReturn(own);
+        when(mockEnvironDAO.getByCluster("OWN-ASG")).thenReturn(own);
 
         assertDoesNotThrow(() -> handler.validateInfraCluster(own, "own-asg", true));
         assertDoesNotThrow(() -> handler.validateInfraCluster(own, "OWN-ASG", true));
@@ -260,6 +279,12 @@ class EnvironmentHandlerTest {
         assertThrows(
                 ForbiddenException.class,
                 () -> handler.validateInfraCluster(unbound, "own-asg", true));
+
+        when(mockEnvironDAO.getByCluster("own-asg")).thenReturn(null);
+        assertThrows(
+                ForbiddenException.class,
+                () -> handler.validateInfraCluster(own, "own-asg", true),
+                "The environment must still be the recorded owner");
     }
 
     @Test
@@ -280,8 +305,10 @@ class EnvironmentHandlerTest {
     @Test
     void testValidateClusterClaim_newUnusedName() throws Exception {
         EnvironBean bean = env("id1", null, null);
+        when(mockRodimusManager.getClusterInfoPublicIdsBean("env-stage"))
+                .thenThrow(new ClientErrorException(404));
 
-        assertDoesNotThrow(() -> handler.validateClusterClaim(bean, "env-stage"));
+        assertDoesNotThrow(() -> handler.validateClusterClaim(null, bean, "env-stage"));
         assertDoesNotThrow(() -> handler.validateInfraCluster(bean, "env-stage", false));
     }
 
@@ -291,7 +318,8 @@ class EnvironmentHandlerTest {
         when(mockEnvironDAO.getEnvsByGroups(Collections.singletonList("shared")))
                 .thenReturn(Collections.singletonList(env("id2", null, null)));
 
-        assertThrows(ForbiddenException.class, () -> handler.validateClusterClaim(bean, "shared"));
+        assertThrows(
+                ForbiddenException.class, () -> handler.validateClusterClaim(null, bean, "shared"));
     }
 
     @Test
@@ -300,20 +328,73 @@ class EnvironmentHandlerTest {
         when(mockEnvironDAO.getEnvsByGroups(Collections.singletonList("grp")))
                 .thenReturn(Collections.singletonList(env("sidecar", null, 10)));
 
-        assertDoesNotThrow(() -> handler.validateClusterClaim(bean, "grp"));
+        assertDoesNotThrow(() -> handler.validateClusterClaim(null, bean, "grp"));
     }
 
     @Test
     void testValidateClusterClaim_hostsInGroup() throws Exception {
         EnvironBean bean = env("id1", null, null);
         when(mockHostDAO.getGroupSize("grp")).thenReturn(2L);
-
-        assertThrows(ForbiddenException.class, () -> handler.validateClusterClaim(bean, "grp"));
-
-        // Hosts are fine if this environment already deploys to the group.
         when(mockEnvironDAO.getEnvsByGroups(Collections.singletonList("grp")))
                 .thenReturn(Collections.singletonList(bean));
-        assertDoesNotThrow(() -> handler.validateClusterClaim(bean, "grp"));
+
+        assertThrows(
+                ForbiddenException.class,
+                () -> handler.validateClusterClaim(AnonymousAuthFilter.USER, bean, "grp"));
+        verify(mockAuthorizer)
+                .authorize(
+                        AnonymousAuthFilter.USER,
+                        TeletraanPrincipalRole.Names.WRITE,
+                        new AuthZResource("grp", AuthZResource.Type.GROUP),
+                        null);
+    }
+
+    @Test
+    void testValidateClusterClaim_existingRodimusClusterWithoutHosts() throws Exception {
+        EnvironBean bean = env("id1", null, null);
+        when(mockRodimusManager.getClusterInfoPublicIdsBean("empty-cluster"))
+                .thenReturn(new ClusterInfoPublicIdsBean());
+
+        assertThrows(
+                ForbiddenException.class,
+                () -> handler.validateClusterClaim(null, bean, "empty-cluster"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testValidateClusterClaim_allowsAdoptionWithGroupWrite(boolean hasHosts) throws Exception {
+        EnvironBean bean = env("id1", null, null);
+        TeletraanPrincipal principal = AnonymousAuthFilter.USER;
+        if (hasHosts) {
+            when(mockHostDAO.getGroupSize("legacy-group")).thenReturn(2L);
+        } else {
+            when(mockRodimusManager.getClusterInfoPublicIdsBean("legacy-group"))
+                    .thenReturn(new ClusterInfoPublicIdsBean());
+        }
+        when(mockAuthorizer.authorize(
+                        principal,
+                        TeletraanPrincipalRole.Names.WRITE,
+                        new AuthZResource("legacy-group", AuthZResource.Type.GROUP),
+                        null))
+                .thenReturn(true);
+
+        assertDoesNotThrow(() -> handler.validateClusterClaim(principal, bean, "legacy-group"));
+        assertThrows(
+                ForbiddenException.class,
+                () -> handler.validateClusterClaim(null, bean, "legacy-group"));
+    }
+
+    @Test
+    void testValidateClusterClaim_propagatesRodimusLookupFailure() throws Exception {
+        EnvironBean bean = env("id1", null, null);
+        ClientErrorException error = new ClientErrorException(403);
+        when(mockRodimusManager.getClusterInfoPublicIdsBean("env-stage")).thenThrow(error);
+
+        assertSame(
+                error,
+                assertThrows(
+                        ClientErrorException.class,
+                        () -> handler.validateClusterClaim(null, bean, "env-stage")));
     }
 
     @Test

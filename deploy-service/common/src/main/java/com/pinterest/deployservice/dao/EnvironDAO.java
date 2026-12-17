@@ -103,6 +103,9 @@ public interface EnvironDAO {
 
     void deleteCluster(String envName, String stageName) throws Exception;
 
+    void restoreClusterBinding(String envId, String expectedClusterName, String previousClusterName)
+            throws Exception;
+
     EnvironBean getEnvByDeployConstraintId(String constraintId) throws Exception;
 
     void deleteConstraint(String envName, String stageName) throws Exception;
