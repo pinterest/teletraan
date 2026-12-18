@@ -91,7 +91,9 @@ DEFAULT_PAGE_SIZE = 200
 
 
 def _add_cluster_capacity(request, name, stage, cluster_name):
-    groups = environs_helper.get_env_capacity(request, name, stage, capacity_type="GROUP")
+    groups = environs_helper.get_env_capacity(
+        request, name, stage, capacity_type="GROUP"
+    )
     if any(group.casefold() == cluster_name.casefold() for group in (groups or [])):
         return False
     environs_helper.add_env_capacity(
