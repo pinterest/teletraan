@@ -90,6 +90,18 @@ log = logging.getLogger(__name__)
 DEFAULT_PAGE_SIZE = 200
 
 
+def _add_cluster_capacity(request, name, stage, cluster_name):
+    groups = environs_helper.get_env_capacity(
+        request, name, stage, capacity_type="GROUP"
+    )
+    if any(group.casefold() == cluster_name.casefold() for group in (groups or [])):
+        return False
+    environs_helper.add_env_capacity(
+        request, name, stage, capacity_type="GROUP", data=cluster_name
+    )
+    return True
+
+
 class EnvCapacityBasicCreateView(View):
     def get(self, request, name, stage):
         host_types = hosttypes_helper.get_by_arch(request, DEFAULT_ARCH)
@@ -146,6 +158,7 @@ class EnvCapacityBasicCreateView(View):
     def post(self, request, name, stage):
         ret = 200
         exception = None
+        capacity_added = False
         log.info("Post to capacity with data {0}".format(request.body))
         try:
             cluster_name = "{}-{}".format(name, stage)
@@ -170,9 +183,7 @@ class EnvCapacityBasicCreateView(View):
 
             log.info("Update capacity to the environment")
             # set up env and group relationship
-            environs_helper.add_env_capacity(
-                request, name, stage, capacity_type="GROUP", data=cluster_name
-            )
+            capacity_added = _add_cluster_capacity(request, name, stage, cluster_name)
 
             cluster_info["statefulStatus"] = (
                 clusters_helper.StatefulStatuses.get_status(
@@ -194,9 +205,10 @@ class EnvCapacityBasicCreateView(View):
             if ret == 200:
                 return HttpResponse("{}", content_type="application/json")
             else:
-                environs_helper.remove_env_capacity(
-                    request, name, stage, capacity_type="GROUP", data=cluster_name
-                )
+                if capacity_added:
+                    environs_helper.remove_env_capacity(
+                        request, name, stage, capacity_type="GROUP", data=cluster_name
+                    )
                 return HttpResponse(
                     exception, status=ret, content_type="application/json"
                 )
@@ -287,6 +299,7 @@ class EnvCapacityAdvCreateView(View):
     def post(self, request, name, stage):
         ret = 200
         exception = None
+        capacity_added = False
         log.info("Post to capacity with data {0}".format(request.body))
         try:
             cluster_name = "{}-{}".format(name, stage)
@@ -303,9 +316,7 @@ class EnvCapacityAdvCreateView(View):
 
             log.info("Update capacity to the environment")
             # set up env and group relationship
-            environs_helper.add_env_capacity(
-                request, name, stage, capacity_type="GROUP", data=cluster_name
-            )
+            capacity_added = _add_cluster_capacity(request, name, stage, cluster_name)
 
             cluster_info["statefulStatus"] = (
                 clusters_helper.StatefulStatuses.get_status(
@@ -319,16 +330,17 @@ class EnvCapacityAdvCreateView(View):
             ret = 403
             exception = e
         except Exception as e:
-            log.error("Have an error {}", e)
+            log.error("Have an error %s", e)
             ret = 500
             exception = e
         finally:
             if ret == 200:
                 return HttpResponse("{}", content_type="application/json")
             else:
-                environs_helper.remove_env_capacity(
-                    request, name, stage, capacity_type="GROUP", data=cluster_name
-                )
+                if capacity_added:
+                    environs_helper.remove_env_capacity(
+                        request, name, stage, capacity_type="GROUP", data=cluster_name
+                    )
                 return HttpResponse(
                     exception, status=ret, content_type="application/json"
                 )

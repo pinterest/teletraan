@@ -97,6 +97,8 @@ public class DBEnvironDAOImpl implements EnvironDAO {
             "UPDATE environs SET schedule_id=null where env_name=? AND stage_name=?";
     private static final String DELETE_CLUSTER =
             "UPDATE environs SET cluster_name=null where env_name=? AND stage_name=?";
+    private static final String RESTORE_CLUSTER_BINDING =
+            "UPDATE environs SET cluster_name=? WHERE env_id=? AND cluster_name=?";
     private static final String GET_ENV_BY_CONSTRAINT_ID =
             "SELECT * FROM environs WHERE deploy_constraint_id = ?";
     private static final String DELETE_DEPLOY_CONSTRAINT =
@@ -380,6 +382,13 @@ public class DBEnvironDAOImpl implements EnvironDAO {
     @Override
     public void deleteCluster(String envName, String stageName) throws Exception {
         new QueryRunner(dataSource).update(DELETE_CLUSTER, envName, stageName);
+    }
+
+    @Override
+    public void restoreClusterBinding(
+            String envId, String expectedClusterName, String previousClusterName) throws Exception {
+        new QueryRunner(dataSource)
+                .update(RESTORE_CLUSTER_BINDING, previousClusterName, envId, expectedClusterName);
     }
 
     @Override

@@ -28,6 +28,7 @@ import com.pinterest.deployservice.bean.rodimus.RodimusAutoScalingPolicies;
 import com.pinterest.deployservice.bean.rodimus.RodimusAutoScalingPolicy;
 import com.pinterest.deployservice.bean.rodimus.RodimusScheduledAction;
 import com.pinterest.deployservice.dao.EnvironDAO;
+import com.pinterest.deployservice.dao.GroupDAO;
 import com.pinterest.deployservice.dao.UtilDAO;
 import com.pinterest.deployservice.dao.WorkerJobDAO;
 import com.pinterest.deployservice.rodimus.RodimusManager;
@@ -58,6 +59,7 @@ public class ApplyInfraWorker implements Runnable {
             WorkerTimerFactory.createWorkerTimer(HostTerminator.class);
 
     private final EnvironDAO environDAO;
+    private final GroupDAO groupDAO;
     private final EnvironmentHandler environmentHandler;
     private final RodimusManager rodimusManager;
     private final UtilDAO utilDAO;
@@ -67,6 +69,7 @@ public class ApplyInfraWorker implements Runnable {
 
     public ApplyInfraWorker(TeletraanServiceContext serviceContext) {
         environDAO = serviceContext.getEnvironDAO();
+        groupDAO = serviceContext.getGroupDAO();
         environmentHandler = new EnvironmentHandler(serviceContext);
         rodimusManager = serviceContext.getRodimusManager();
         utilDAO = serviceContext.getUtilDAO();
@@ -146,11 +149,10 @@ public class ApplyInfraWorker implements Runnable {
         String stageName = infraConfigBean.getStageName();
         String clusterName = infraConfigBean.getClusterName();
 
-        EnvironmentHandler.validateClusterName(clusterName);
+        ClusterInfoPublicIdsBean existingClusterInfoPublicIdsBean =
+                environmentHandler.getRodimusClusterIfPresent(clusterName);
         ClusterInfoPublicIdsBean newClusterInfoPublicIdsBean =
                 ClusterInfoPublicIdsBean.fromInfraConfigBean(infraConfigBean);
-        ClusterInfoPublicIdsBean existingClusterInfoPublicIdsBean =
-                rodimusManager.getClusterInfoPublicIdsBean(clusterName);
         EnvironBean originEnvironBean = Utils.getEnvStage(environDAO, envName, stageName);
         // EnvInfras authorizes only the env in the request path; clusterName comes from the request
         // body. Check it against that env here, at execution time, before changing anything.
@@ -160,28 +162,42 @@ public class ApplyInfraWorker implements Runnable {
             LOG.info(
                     "Creating cluster and supporting teletraan records for cluster: {}",
                     clusterName);
+            boolean hasCapacity =
+                    groupDAO.getCapacityGroups(originEnvironBean.getEnv_id()).stream()
+                            .anyMatch(clusterName::equalsIgnoreCase);
+            boolean addedCapacity = false;
             try {
                 EnvironBean updateEnvironBean = originEnvironBean.withCluster_name(clusterName);
                 environmentHandler.updateEnvironment(
                         null, operator, envName, stageName, updateEnvironBean);
-                environmentHandler.createCapacityForHostOrGroup(
-                        operator,
-                        envName,
-                        stageName,
-                        Optional.of(EnvCapacities.CapacityType.GROUP),
-                        clusterName,
-                        originEnvironBean);
+                if (!hasCapacity) {
+                    environmentHandler.createCapacityForHostOrGroup(
+                            operator,
+                            envName,
+                            stageName,
+                            Optional.of(EnvCapacities.CapacityType.GROUP),
+                            clusterName,
+                            originEnvironBean);
+                    addedCapacity = true;
+                }
                 rodimusManager.createClusterWithEnvPublicIds(
                         clusterName, envName, stageName, newClusterInfoPublicIdsBean);
             } catch (Exception e) {
-                environmentHandler.updateEnvironment(
-                        null, operator, envName, stageName, originEnvironBean);
-                environmentHandler.deleteCapacityForHostOrGroup(
-                        operator,
-                        envName,
-                        stageName,
-                        Optional.of(EnvCapacities.CapacityType.GROUP),
-                        clusterName);
+                try {
+                    environDAO.restoreClusterBinding(
+                            originEnvironBean.getEnv_id(),
+                            clusterName,
+                            originEnvironBean.getCluster_name());
+                } catch (Exception rollbackError) {
+                    e.addSuppressed(rollbackError);
+                }
+                if (addedCapacity) {
+                    try {
+                        groupDAO.removeGroupCapacity(originEnvironBean.getEnv_id(), clusterName);
+                    } catch (Exception rollbackError) {
+                        e.addSuppressed(rollbackError);
+                    }
+                }
                 throw e;
             }
         } else {

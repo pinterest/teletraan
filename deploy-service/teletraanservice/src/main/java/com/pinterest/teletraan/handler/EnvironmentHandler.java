@@ -15,6 +15,7 @@
  */
 package com.pinterest.teletraan.handler;
 
+import com.pinterest.deployservice.bean.ClusterInfoPublicIdsBean;
 import com.pinterest.deployservice.bean.EnvType;
 import com.pinterest.deployservice.bean.EnvironBean;
 import com.pinterest.deployservice.bean.TeletraanPrincipalRole;
@@ -24,6 +25,7 @@ import com.pinterest.deployservice.dao.GroupDAO;
 import com.pinterest.deployservice.dao.HostDAO;
 import com.pinterest.deployservice.handler.ConfigHistoryHandler;
 import com.pinterest.deployservice.handler.EnvironHandler;
+import com.pinterest.deployservice.rodimus.RodimusManager;
 import com.pinterest.teletraan.TeletraanServiceContext;
 import com.pinterest.teletraan.config.AuthorizationFactory;
 import com.pinterest.teletraan.resource.EnvCapacities.CapacityType;
@@ -34,6 +36,7 @@ import com.pinterest.teletraan.universal.security.bean.TeletraanPrincipal;
 import java.security.Principal;
 import java.util.*;
 import java.util.regex.Pattern;
+import javax.ws.rs.ClientErrorException;
 import javax.ws.rs.ForbiddenException;
 import javax.ws.rs.WebApplicationException;
 import javax.ws.rs.core.Response;
@@ -53,6 +56,7 @@ public class EnvironmentHandler {
     private final EnvironHandler environHandler;
     private final GroupDAO groupDAO;
     private final HostDAO hostDAO;
+    private final RodimusManager rodimusManager;
     private final AuthorizationFactory authorizationFactory;
     private final TeletraanServiceContext context;
 
@@ -62,6 +66,7 @@ public class EnvironmentHandler {
         environHandler = new EnvironHandler(context);
         groupDAO = context.getGroupDAO();
         hostDAO = context.getHostDAO();
+        rodimusManager = context.getRodimusManager();
         authorizationFactory = context.getAuthorizationFactory();
         this.context = context;
     }
@@ -120,7 +125,7 @@ public class EnvironmentHandler {
         if (StringUtils.isNotEmpty(updateClusterName)
                 && !StringUtils.equalsIgnoreCase(
                         updateClusterName, originEnvironBean.getCluster_name())) {
-            validateClusterClaim(originEnvironBean, updateClusterName);
+            validateClusterClaim(principal, originEnvironBean, updateClusterName);
         }
 
         try {
@@ -301,15 +306,19 @@ public class EnvironmentHandler {
      */
     public void validateInfraCluster(
             EnvironBean environBean, String clusterName, boolean clusterExists) throws Exception {
+        if (!clusterExists) {
+            validateClusterClaim(null, environBean, clusterName);
+            return;
+        }
+
         validateClusterName(clusterName);
-        if (clusterExists
-                && !StringUtils.equalsIgnoreCase(environBean.getCluster_name(), clusterName)) {
+        if (!StringUtils.equalsIgnoreCase(environBean.getCluster_name(), clusterName)
+                || !isSameEnvironment(environBean, environDAO.getByCluster(clusterName))) {
             throw new ForbiddenException(
                     String.format(
                             "Cluster %s is not bound to env %s/%s",
                             clusterName, environBean.getEnv_name(), environBean.getStage_name()));
         }
-        validateClusterClaim(environBean, clusterName);
     }
 
     /**
@@ -317,50 +326,76 @@ public class EnvironmentHandler {
      *
      * <p>Binding makes the environment the cluster's owner: capacity checks, main-environment
      * lookups and Rodimus resolve the cluster's hosts to it. The name must not be bound to another
-     * environment. If this environment is not yet bound to it, no other non-sidecar environment may
-     * deploy to the group, and no hosts may report the group unless this environment already
-     * deploys to it.
+     * environment. Binding an existing cluster or a group with hosts also requires WRITE on the
+     * group itself. Capacity membership records deployment targets and grants no group privileges.
      *
      * @param environBean the environment claiming the cluster; its env_id is null if it does not
      *     exist yet
      * @throws WebApplicationException 400 if the name is invalid
      * @throws ForbiddenException if the cluster belongs to, or is in use by, something else
      */
-    public void validateClusterClaim(EnvironBean environBean, String clusterName) throws Exception {
+    public void validateClusterClaim(
+            Principal principal, EnvironBean environBean, String clusterName) throws Exception {
         validateClusterName(clusterName);
         EnvironBean owner = environDAO.getByCluster(clusterName);
-        if (owner != null && !isSameEnvironment(environBean, owner)) {
-            throw new ForbiddenException(
-                    String.format(
-                            "Cluster %s is bound to env %s/%s",
-                            clusterName, owner.getEnv_name(), owner.getStage_name()));
-        }
-        if (StringUtils.equalsIgnoreCase(environBean.getCluster_name(), clusterName)) {
+        if (owner != null) {
+            if (!isSameEnvironment(environBean, owner)) {
+                throw new ForbiddenException(
+                        String.format(
+                                "Cluster %s is bound to env %s/%s",
+                                clusterName, owner.getEnv_name(), owner.getStage_name()));
+            }
             return;
         }
 
-        boolean deploysToGroup = false;
         for (EnvironBean groupEnv :
                 environDAO.getEnvsByGroups(Collections.singletonList(clusterName))) {
-            if (isSameEnvironment(environBean, groupEnv)) {
-                deploysToGroup = true;
-            } else if (!isSidecarEnvironment(groupEnv)) {
+            if (!isSameEnvironment(environBean, groupEnv) && !isSidecarEnvironment(groupEnv)) {
                 throw new ForbiddenException(
                         String.format(
                                 "Group %s is already capacity of env %s/%s",
                                 clusterName, groupEnv.getEnv_name(), groupEnv.getStage_name()));
             }
         }
-        if (!deploysToGroup && hostDAO.getGroupSize(clusterName) > 0) {
+        if ((hostDAO.getGroupSize(clusterName) > 0
+                        || getRodimusClusterIfPresent(clusterName) != null)
+                && !canWriteGroup(principal, clusterName)) {
             throw new ForbiddenException(
                     String.format(
-                            "Group %s already has hosts that env %s/%s does not deploy to",
-                            clusterName, environBean.getEnv_name(), environBean.getStage_name()));
+                            "Binding existing group %s requires WRITE on that group", clusterName));
+        }
+    }
+
+    private boolean canWriteGroup(Principal principal, String clusterName) {
+        if (!(principal instanceof TeletraanPrincipal)) {
+            return false;
+        }
+        TeletraanPrincipal teletraanPrincipal = (TeletraanPrincipal) principal;
+        TeletraanAuthorizer<TeletraanPrincipal> authorizer =
+                authorizationFactory.createSecondaryAuthorizer(
+                        context, teletraanPrincipal.getClass());
+        return authorizer.authorize(
+                teletraanPrincipal,
+                TeletraanPrincipalRole.Names.WRITE,
+                new AuthZResource(clusterName, AuthZResource.Type.GROUP),
+                null);
+    }
+
+    public ClusterInfoPublicIdsBean getRodimusClusterIfPresent(String clusterName)
+            throws Exception {
+        validateClusterName(clusterName);
+        try {
+            return rodimusManager.getClusterInfoPublicIdsBean(clusterName);
+        } catch (ClientErrorException e) {
+            if (e.getResponse().getStatus() == Response.Status.NOT_FOUND.getStatusCode()) {
+                return null;
+            }
+            throw e;
         }
     }
 
     private static boolean isSameEnvironment(EnvironBean a, EnvironBean b) {
-        return a.getEnv_id() != null && a.getEnv_id().equals(b.getEnv_id());
+        return b != null && a.getEnv_id() != null && a.getEnv_id().equals(b.getEnv_id());
     }
 
     private static boolean isSidecarEnvironment(EnvironBean environBean) {
