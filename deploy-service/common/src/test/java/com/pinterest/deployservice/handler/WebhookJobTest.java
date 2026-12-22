@@ -65,7 +65,8 @@ class WebhookJobTest {
         WebHookBean webhook = new WebHookBean();
         webhook.setMethod("PUT");
         webhook.setUrl(mockWebServer.url(TEST_PATH).toString());
-        webhook.setHeaders("Host:example.com; Accept: text/plain");
+        webhook.setHeaders(
+                "Host:example.com; Accept: text/plain; X-Deployment:https://deploy.example/$TELETRAAN_DEPLOY_ID");
         webhook.setVersion("1.1");
 
         Map<String, String> bodyMap =
@@ -99,6 +100,8 @@ class WebhookJobTest {
         assertEquals(TEST_PATH, request.getPath());
         assertEquals(ImmutableList.of("example.com"), request.getHeaders().values("Host"));
         assertEquals(ImmutableList.of("text/plain"), request.getHeaders().values("Accept"));
+        assertEquals(
+                "https://deploy.example/" + TEST_DEPLOY_ID, request.getHeader("X-Deployment"));
         Map<String, String> requestBodyMap =
                 objectMapper.readValue(request.getBody().readUtf8(), STRING_MAP_TYPE);
         assertEquals(4, requestBodyMap.size());
