@@ -82,8 +82,8 @@ public class WebhookJob implements Callable<Void> {
                 headers =
                         Splitter.on(';')
                                 .trimResults()
-                                .withKeyValueSeparator(":")
-                                .split(webhook.getHeaders());
+                                .withKeyValueSeparator(Splitter.on(':').limit(2))
+                                .split(headerString);
             }
 
             String method = webhook.getMethod();
