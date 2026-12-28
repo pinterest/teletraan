@@ -69,6 +69,14 @@ class TestUtilsFunctions(tests.TestCase):
         deploy_report = self.executor.run_cmd(cmd=cmd)
         self.assertEqual(deploy_report.status_code, AgentStatus.SUCCEEDED)
 
+    def test_run_command_with_non_utf8_output(self):
+        cmd = ["printf", r"caf\351 started\n"]
+        self.executor.MAX_RETRY = 1
+        self.executor.MAX_TAIL_BYTES = 10240
+        deploy_report = self.executor.run_cmd(cmd=cmd)
+        self.assertEqual(deploy_report.status_code, AgentStatus.SUCCEEDED)
+        self.assertEqual(deploy_report.output_msg, "caf\ufffd started")
+
     def test_run_command_with_big_output(self):
         cmd = ["seq", "1000000"]
         self.executor.MIN_RUNNING_TIME = 2
