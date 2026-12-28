@@ -14,9 +14,15 @@
 
 from deployd.download.http_download_helper import HTTPDownloadHelper
 from deployd.common.config import Config
+from deployd.common.status_code import Status
+import hashlib
+import os
+import tempfile
 import unittest
 from unittest import mock
 import logging
+
+import requests
 
 logger = logging.getLogger()
 logger.level = logging.DEBUG
@@ -52,6 +58,31 @@ class TestHttpDownloadHelper(unittest.TestCase):
 
         self.assertTrue(result)
         mock_get_http_download_allow_list.assert_called_once()
+
+    @mock.patch("deployd.download.http_download_helper.requests.get")
+    @mock.patch("deployd.download.http_download_helper.Caller.call_and_log")
+    def _download_with_checksum(self, checksum, mock_call_and_log, mock_get):
+        def write_file(cmd, **kwargs):
+            with open(cmd[cmd.index("-o") + 1], "wb") as f:
+                f.write(b"hello mock")
+            return "", "", 0
+
+        mock_call_and_log.side_effect = write_file
+        mock_get.return_value = requests.Response()
+        mock_get.return_value.status_code = 200
+        mock_get.return_value._content = checksum
+        with tempfile.TemporaryDirectory() as base_dir:
+            return self.downloader.download(os.path.join(base_dir, "env-build.tar.gz"))
+
+    def test_download_with_matching_checksum(self):
+        checksum = hashlib.sha1(b"hello mock").hexdigest().encode()
+        self.assertEqual(self._download_with_checksum(checksum), Status.SUCCEEDED)
+        self.assertEqual(
+            self._download_with_checksum(checksum + b"\n"), Status.SUCCEEDED
+        )
+
+    def test_download_with_mismatched_checksum(self):
+        self.assertEqual(self._download_with_checksum(b"0" * 40), Status.FAILED)
 
 
 if __name__ == "__main__":
