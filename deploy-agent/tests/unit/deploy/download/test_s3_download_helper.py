@@ -12,7 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from deployd.common.status_code import Status
+from deployd.download.download_helper_factory import DownloadHelperFactory
 from deployd.download.s3_download_helper import S3DownloadHelper
+import os
+import tempfile
 import unittest
 from unittest import mock
 import logging
@@ -54,6 +58,23 @@ class TestS3DownloadHelper(unittest.TestCase):
 
         self.assertTrue(result)
         mock_get_s3_download_allow_list.assert_called_once()
+
+    @mock.patch("deployd.download.download_helper_factory.boto3.client")
+    def test_download_from_factory(self, mock_boto3_client):
+        s3_client = mock_boto3_client.return_value
+        s3_client.head_object.return_value = {"ETag": '"multipart-2"'}
+        config = mock.Mock()
+        config.get_s3_download_allow_list.return_value = ["bucket1"]
+
+        downloader = DownloadHelperFactory.gen_downloader(
+            "s3://bucket1/path/build.tar.gz", config
+        )
+        with tempfile.TemporaryDirectory() as base_dir:
+            local_full_fn = os.path.join(base_dir, "env-build.tar.gz")
+            self.assertEqual(downloader.download(local_full_fn), Status.SUCCEEDED)
+        s3_client.download_file.assert_called_once_with(
+            "bucket1", "path/build.tar.gz", local_full_fn
+        )
 
 
 if __name__ == "__main__":

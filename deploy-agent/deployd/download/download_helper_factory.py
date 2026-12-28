@@ -43,7 +43,7 @@ class DownloadHelperFactory(object):
                 aws_secret_access_key=aws_secret_access_key,
             )
             return S3DownloadHelper(
-                local_full_fn=url, s3_client=s3_client, url=None, config=config
+                local_full_fn=url, s3_client=s3_client, url=url, config=config
             )
         elif url_parse.scheme == "file":
             return LocalDownloadHelper(url=url)
