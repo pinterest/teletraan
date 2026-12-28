@@ -169,7 +169,8 @@ class DeployStatus(object):
                 build_repo=build.scmRepo,
                 build_branch=build.scmBranch,
             )
-        if deploy_goal.scriptVariables:
+        # None means the server did not send them, {} means they were cleared
+        if deploy_goal.scriptVariables is not None:
             self.script_variables = deploy_goal.scriptVariables
 
         # advanced per deploy step configs
@@ -207,6 +208,7 @@ class DeployStatus(object):
 
         self.runtime_config = json_value.get("runtime_config")
         self.op_code = json_value.get("op_code", OpCode.NOOP)
+        self.script_variables = json_value.get("script_variables")
 
     def to_json(self) -> dict:
         json = {}

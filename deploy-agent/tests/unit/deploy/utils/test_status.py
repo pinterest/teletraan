@@ -20,6 +20,7 @@ import tests
 from deployd.common.types import DeployStatus, BuildInfo, DeployStage, AgentStatus
 from deployd.common.env_status import EnvStatus
 from deployd.types.ping_report import PingReport
+from deployd.types.ping_response import PingResponse
 
 
 class TestStatusFunction(tests.TestCase):
@@ -70,6 +71,34 @@ class TestStatusFunction(tests.TestCase):
         self.assertEqual(
             envs["env2"].build_info.build_url, envs2["env2"].build_info.build_url
         )
+        os.remove(fn)
+
+    def test_script_variables_survive_reload(self):
+        # The server only sends scriptVariables in the first deploy stage
+        def response(stage, script_variables):
+            return PingResponse(
+                {
+                    "opCode": "DEPLOY",
+                    "deployGoal": {
+                        "deployId": "deploy1",
+                        "envName": "env1",
+                        "deployStage": stage,
+                        "scriptVariables": script_variables,
+                    },
+                }
+            )
+
+        fn = tempfile.mkstemp()[1]
+        env_status = EnvStatus(fn)
+        env_status.dump_envs(
+            {"env1": DeployStatus(response(DeployStage.PRE_DOWNLOAD, {"FOO": "bar"}))}
+        )
+        status = env_status.load_envs()["env1"]
+        status.update_by_response(response(DeployStage.RESTARTING, None))
+        self.assertEqual(status.script_variables, {"FOO": "bar"})
+
+        status.update_by_response(response(DeployStage.PRE_DOWNLOAD, {}))
+        self.assertEqual(status.script_variables, {})
         os.remove(fn)
 
     def test_load_non_exist_file(self):
