@@ -75,7 +75,7 @@ class Executor(object):
         init_start = datetime.datetime.now()
         total_retry = 0
 
-        with open(self.LOG_FILENAME, "a+") as fdout:
+        with open(self.LOG_FILENAME, "a+", errors="replace") as fdout:
             while total_retry < self.MAX_RETRY:
                 try:
                     fdout.seek(0, 2)
