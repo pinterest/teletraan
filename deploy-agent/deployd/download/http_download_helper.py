@@ -72,7 +72,7 @@ class HTTPDownloadHelper(DownloadHelper):
                 )
                 return status_code
 
-            sha_value = sha_r.content
+            sha_value = sha_r.text.strip()
             hash_value = self.hash_file(local_full_fn)
             if hash_value != sha_value:
                 log.error("Checksum failed for {}".format(local_full_fn))
